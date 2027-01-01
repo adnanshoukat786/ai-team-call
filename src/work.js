@@ -45,7 +45,7 @@ export class Work extends EventEmitter {
     const mate = this.store.mate(job.mateId);
     if (!mate) { Object.assign(job, { state: 'fail', result: 'This teammate is no longer in the team.' }); return this.changed(job); }
     const home = folder('desk', mate.id);
-    const s = new Session(['--permission-mode', 'manual', '--permission-prompt-tool', 'stdio', '--tools', tools(mate.can).join(','), ...LOCKED, ...(mate.can.apps.length ? [] : ['--strict-mcp-config']), ...(mate.can.browser ? ['--chrome'] : []), '--model', this.store.settings.workModel, '--append-system-prompt', brief(mate, this.store)], home);
+    const s = new Session(['--no-session-persistence', '--permission-mode', 'manual', '--permission-prompt-tool', 'stdio', '--tools', tools(mate.can).join(','), ...LOCKED, ...(mate.can.apps.length ? [] : ['--strict-mcp-config']), ...(mate.can.browser ? ['--chrome'] : []), '--model', this.store.settings.workModel, '--append-system-prompt', brief(mate, this.store)], home);
     const w = { s, mate, home, touched: false, rounds: 0, asks: new Map() };
     this.live.set(job.id, w); Object.assign(job, { state: 'work', step: 'Getting started', result: '', started: Date.now() }); this.changed(job);
     s.on('line', d => this.line(job, w, d));
