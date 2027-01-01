@@ -72,7 +72,7 @@ export class Call extends EventEmitter {
   live = false; log = []; voices = new Map(); queue = []; playing = false; spoken = ''; n = 0; last = null;
   constructor(store, work, speech) {
     super(); Object.assign(this, { store, work, speech });
-    speech.on('speaking', on => { if (this.live) this.send({ type: 'speaking', on, duck: on && this.playing && store.settings.bargeIn }); });
+    speech.on('speaking', on => { if (this.live) this.send({ type: 'speaking', on, duck: on && this.playing && store.settings.bargeIn && this.echoes < 2 }); });
     speech.on('text', m => this.live && this.heard(m.text));
     work.on('done', j => this.report(j, j.state === 'ok' ? 'is finished' : 'did not work out'));
     work.on('question', j => this.report(j, 'needs an answer'));
@@ -81,12 +81,14 @@ export class Call extends EventEmitter {
   send(m) { this.emit('out', m); }
   add(who, text) { this.log.push({ who, text, at: Date.now() }); if (this.log.length > 200) { this.log.splice(0, 50); for (const v of this.voices.values()) v.seen = Math.max(0, v.seen - 50); } }
 
-  join() {
-    if (this.live) return; this.live = true; this.speech.deafen();
+  join(first) {
+    if (this.live) return; this.live = true; this.echoes = 0; if (this.store.mate(first)) this.last = first; this.speech.deafen();
     const m = this.store.mate(this.last) ?? this.store.team[0], me = this.store.settings.me, wait = this.work.open().filter(j => ['ask', 'question'].includes(j.state)).length, h = new Date().getHours();
     this.line(m, `${h < 12 ? 'Good morning' : h < 18 ? 'Hi' : 'Good evening'}${me ? ' ' + me : ''}! ${wait ? (wait > 1 ? `${wait} things are waiting for your decision.` : 'One thing is waiting for your decision.') : 'What can we do for you?'}`);
     this.warm(m);
   }
+  /** Someone clicked on a teammate. */
+  hi(id) { const m = this.store.mate(id); if (!m || !this.live) return; this.hush(); this.queue = this.queue.filter(t => t.report); this.line(m, `${m.name} here. What can I do?`); }
   leave() { this.live = false; this.hush(); this.queue = []; for (const v of this.voices.values()) v.s.close(); this.voices.clear(); this.spoken = ''; }
   refresh(id) { const v = this.voices.get(id); if (v && !v.now) { v.s.close(); this.voices.delete(id); } else if (v) v.stale = true; }
   refreshAll() { for (const id of this.voices.keys()) this.refresh(id); }
@@ -101,6 +103,7 @@ export class Call extends EventEmitter {
   warm(m) { for (const x of [m, ...this.store.team.filter(y => y.id !== m.id)].slice(0, WARM)) this.voice(x); }
 
   heard(text) {
+    if (this.playing && echo(text, this.spoken)) this.echoes++;
     if (noise(text) || ((this.playing || Date.now() - this.quiet < 900) && echo(text, this.spoken)) || (this.playing && !this.store.settings.bargeIn)) return this.send({ type: 'speaking', on: false });
     this.say(text);
   }

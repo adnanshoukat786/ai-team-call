@@ -111,10 +111,11 @@ export async function start({ port = 4321 } = {}) {
     ws.on('message', (data, binary) => {
       if (binary) { if (ws === main && call.live) speech.listen(data); return; }
       let m; try { m = JSON.parse(data); } catch { return; }
-      if (m.type === 'join') { if (main && main !== ws) { main.send('{"type":"moved"}'); call.leave(); } main = ws; call.join(); fresh(); }
+      if (m.type === 'join') { if (main && main !== ws) { main.send('{"type":"moved"}'); call.leave(); } main = ws; call.join(m.mate); fresh(); }
       if (ws !== main) return;
       if (m.type === 'leave') { main = null; call.leave(); fresh(); }
       if (m.type === 'text') call.say(m.text, m.to);
+      if (m.type === 'hi') call.hi(m.mate);
       if (m.type === 'hush') call.hush();
       if (m.type === 'played') call.played();
       if (m.type === 'mute') speech.deafen();

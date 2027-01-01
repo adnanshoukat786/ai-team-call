@@ -26,8 +26,8 @@ export async function demo(tell) {
   const load = async k => { if (!files.has(k)) files.set(k, fetch(`demo/${k}.mp3`).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)); return files.get(k); };
   const byVoice = v => team.find(m => m.voice === v), named = t => team.find(m => new RegExp(`\\b${m.name.replace(/\W/g, '.')}\\b`, 'i').test(t));
   async function say(key, mate) {
-    const line = LINES[key], m = mate ?? byVoice(line[0]) ?? team[0], mine = run; if (!m || !on) return;
-    const t = ++turn; tell({ type: 'think', turn: t, mate: m.id }); const same = line && m.voice === line[0], k = same ? key : 'sample_' + m.voice, [audio] = await Promise.all([load(k), wait(key === 'hello' ? 250 : 650)]); if (mine !== run || !on) return;
+    const line = LINES[key], m = mate ?? byVoice(line?.[0]) ?? team[0], mine = run; if (!m || !on) return;
+    const t = ++turn; tell({ type: 'think', turn: t, mate: m.id }); const same = !!line && m.voice === line[0], k = same ? key : 'sample_' + m.voice, [audio] = await Promise.all([load(k), wait(key === 'hello' ? 250 : 650)]); if (mine !== run || !on) return;
     const done = new Promise(r => { over = r; }); tell({ type: 'say', turn: t, mate: m.id, i: 0, text: same ? line[1] : SAMPLE, audio, lips: clips[k] ?? [[0, 0, 0]] }); tell({ type: 'end', turn: t, mate: m.id }); await done; return mine === run;
   }
   const answerFor = m => LINES['not_' + m.voice] ? 'not_' + m.voice : 'x';
@@ -72,7 +72,7 @@ export async function demo(tell) {
     pcm() {}, async api(name, b = {}) { return (await api[name](copy(b))) ?? {}; },
     async send(m) {
       if (m.type === 'join') { on = true; run++; tell({ type: 'chips', chips: SUGGEST }); await say(calls++ ? 'again' : 'hello'); }
-      if (m.type === 'leave') { on = false; run++; over?.(); } if (m.type === 'text') heard(m.text, m.to); if (m.type === 'hush') { run++; over?.(); } if (m.type === 'played') { const o = over; over = null; o?.(); }
+      if (m.type === 'leave') { on = false; run++; over?.(); } if (m.type === 'hi') { const x = team.find(y => y.id === m.mate); run++; over?.(); tell({ type: 'hush' }); if (x) say('sample_' + x.voice, x); } if (m.type === 'text') heard(m.text, m.to); if (m.type === 'hush') { run++; over?.(); } if (m.type === 'played') { const o = over; over = null; o?.(); }
     },
   };
 }

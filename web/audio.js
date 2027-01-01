@@ -15,7 +15,7 @@ export class Player {
   constructor(on) { this.on = on; }
   add(clip) { const c = sound(); clip.ready = clip.audio ? c.decodeAudioData(typeof clip.audio === 'string' ? bytes(clip.audio) : clip.audio.slice(0)).catch(() => null) : Promise.resolve(null); this.queue.push(clip); this.next(); }
   end(turn) { this.ended = turn; this.next(); }
-  duck(on) { this.gain?.gain.setTargetAtTime(on ? .1 : 1, ctx.currentTime, .03); }
+  duck(on) { this.gain?.gain.setTargetAtTime(on ? .25 : 1, ctx.currentTime, .03); }
   async next() {
     if (this.now) return;
     const clip = this.queue.shift(); if (!clip) { if (this.ended != null) { const t = this.ended; this.ended = null; this.on.done(t); } return; }

@@ -33,13 +33,13 @@ const player = new Player({
 const mic = new Mic(b => net.pcm(b), l => $('.mic')?.style.setProperty('--loud', ui.micOn ? Math.min(1, l * 2.2) : 0));
 function seat(m) {
   let s = seats.get(m.id);
-  if (!s) { const char = new Character(m.look), name = h('div.who'), badge = h('div.badge', { hidden: true }); s = { char, name, badge, el: h('button.seat', { type: 'button', onclick: () => { if (ui.main !== m.id) { focus(m.id); } } }, char.canvas, name, badge) }; s.el.style.viewTransitionName = 'seat-' + m.id; seats.set(m.id, s); }
+  if (!s) { const char = new Character(m.look), name = h('div.who'), badge = h('div.badge', { hidden: true }); s = { char, name, badge, el: h('button.seat', { type: 'button', onclick: () => { if (!ui.inCall) return join(m.id); if (ui.main !== m.id) { focus(m.id); net.send({ type: 'hi', mate: m.id }); } } }, char.canvas, name, badge) }; s.el.style.viewTransitionName = 'seat-' + m.id; seats.set(m.id, s); }
   s.char.look = m.look; s.name.replaceChildren(m.name, h('small', {}, m.role)); s.el.style.setProperty('--c', tint(m.look.color)); s.el.setAttribute('aria-label', `${m.name}, ${m.role}`);
   s.el.classList.toggle('main', m.id === ui.main); return s;
 }
 function focus(id) {
   if (!mate(id) || ui.main === id) return; const go = () => { ui.main = id; for (const m of S.team) seats.get(m.id)?.el.classList.toggle('main', m.id === id); if (cap?.isConnected) seats.get(id)?.el.append(cap); const i = $('#say'); if (i) i.placeholder = hintText(); };
-  if (document.startViewTransition && ui.page === 'call' && !document.hidden) document.startViewTransition(go); else go();
+  if (document.startViewTransition && ui.page === 'call' && !document.hidden) { const v = document.startViewTransition(go); for (const x of [v.ready, v.finished]) x.catch(() => {}); } else go();
 }
 function bubble(text, kind = '') {
   cap?.remove(); cap = null; if (kind !== 'keep') { heardCap?.remove(); heardCap = null; } if (!text) return;
@@ -61,6 +61,7 @@ function drawCall() {
   const others = S.team.length - 1, plus = others < 6, cols = Math.max(1, Math.min(6, others + (plus ? 1 : 0))), rows = Math.ceil((others + (plus ? 1 : 0)) / 6);
   const stage = h('div.stage', { style: { '--cols': cols, '--few': Math.min(3, cols), '--tile': rows > 2 ? '96px' : rows > 1 ? '132px' : 'clamp(130px,22vh,196px)' } }, S.team.map(m => seat(m).el), plus && h('button.add', { onclick: () => { ui.page = 'team'; ui.edit = 'new'; draw(); } }, h('b', {}, '+'), 'Add teammate'));
   root.replaceChildren(h('main.call', { class: demo ? 'demo' : '' }, demo && ribbon(), stage, h('aside.card', { id: 'tasks' }), bar())); drawTasks(); chips(); moods();
+  document.querySelectorAll('.go').forEach(x => x.remove()); if (!ui.inCall) seats.get(ui.main).el.append(h('div.go', {}, h('span.b.k', {}, 'Start call'), h('small', {}, canCall() ? 'Then just talk. You can also type.' : 'First finish the steps on the right.')));
 }
 const ribbon = () => h('div.ribbon', {}, h('span', {}, 'This is a demo in your browser with an invented company. The real app runs on your computer and really does the work.'), h('a', { href: 'https://github.com/adnanshoukat786/ai-team-call' }, 'Get it on GitHub'));
 function bar() {
@@ -69,7 +70,7 @@ function bar() {
   return h('form.bar.card', { onsubmit: go },
     ui.inCall && !demo && h('button.mic', { type: 'button', class: ui.micOn ? 'k' : '', 'aria-pressed': ui.micOn, onclick: toggleMic, title: S.speech.live ? '' : 'Load the voices first' }, h('i'), ui.micOn ? 'Mic on' : 'Mic off'), inp,
     h('button', { type: 'button', onclick: () => { ui.page = 'team'; ui.edit ??= S.team[0].id; draw(); } }, h('span', {}, 'Team'), h('span.more', {}, 'settings')),
-    ui.inCall ? h('button.r', { type: 'button', onclick: leave }, h('span', {}, 'Leave'), h('span.more', {}, 'call')) : h('button.k', { type: 'button', onclick: join, disabled: ui.offline || (!demo && !S.claude.signedIn) }, 'Start call'));
+    ui.inCall ? h('button.r', { type: 'button', onclick: leave }, h('span', {}, 'Leave'), h('span.more', {}, 'call')) : h('button.k', { type: 'button', onclick: () => join(), disabled: !canCall() }, 'Start call'));
 }
 const CHIPS = ['Good morning, everyone', 'What can you do for me?', 'Plan my day'];
 function chips(list = S.chips ?? (ui.fresh ? CHIPS : null)) {
@@ -78,8 +79,10 @@ function chips(list = S.chips ?? (ui.fresh ? CHIPS : null)) {
 }
 function say(text) { if (!ui.inCall) return; ui.fresh = false; if (!demo) document.querySelectorAll('.chips').forEach(x => x.remove()); net.send({ type: 'text', text, ...(route(text) ? {} : { to: ui.picked === ui.main ? ui.main : undefined }) }); }
 const route = t => S.team.some(m => new RegExp(`(^|\\P{L})${m.name.replace(/[^\p{L}\p{N} ]/gu, '.')}($|\\P{L})`, 'iu').test(t)) || /\b(everyone|everybody|team|all of you)\b/i.test(t);
-async function join() {
-  sound(); ui.inCall = true; ui.fresh = true; net.send({ type: 'join' }); draw();
+const canCall = () => !ui.offline && (demo || S.claude.signedIn);
+async function join(first) {
+  if (!canCall()) return toast('Sign in to Claude Code first. The steps are next to the tasks.');
+  sound(); ui.inCall = true; ui.since = Date.now(); ui.fresh = true; if (typeof first === 'string' && mate(first)) ui.main = first; net.send({ type: 'join', mate: ui.main }); draw();
   if (!demo && S.speech.live) toggleMic();
 }
 async function toggleMic() {
@@ -114,7 +117,7 @@ function needs() {
   if (ui.offline) return [h('div.step', {}, h('h3', {}, 'The app is not running'), h('p', {}, 'Start it again in the terminal, the same way as before. This page connects by itself.'))];
   if (!c.checking && !c.installed) out.push(h('div.step', {}, h('h3', {}, 'Install Claude Code'), h('p', {}, 'Your team thinks and works with Claude Code, which runs on your computer. Paste this into the terminal, then type claude and sign in.'), h('code', {}, navigator.platform.startsWith('Win') ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'), h('button.k', { onclick: () => act('check') }, 'Check again')));
   else if (!c.checking && !c.signedIn) out.push(h('div.step', {}, h('h3', {}, 'Sign in to Claude Code'), h('p', {}, 'Type this in the terminal and follow the steps. AI Team Call never sees your password.'), h('code', {}, 'claude auth login'), h('button.k', { onclick: () => act('check') }, 'Check again')));
-  if (!S.settings.onboarded) { const i = h('input', { value: S.settings.me ?? '', placeholder: 'Your first name', 'aria-label': 'Your first name', onchange: () => act('settings', { me: i.value }) }); out.push(h('div.step', {}, h('h3', {}, 'What should your team call you?'), i)); }
+  if (!S.settings.onboarded) { const i = h('input', { value: S.settings.me ?? '', placeholder: 'Your first name', 'aria-label': 'Your first name', oninput: () => { S.settings.me = i.value; clearTimeout(ui.nameTimer); ui.nameTimer = setTimeout(() => act('settings', { me: i.value }), 900); } }); out.push(h('div.step', {}, h('h3', {}, 'What should your team call you?'), i)); }
   if (s.problem) out.push(h('div.step', {}, h('h3', {}, 'The voices are not ready'), h('p', {}, s.problem), h('button.k', { onclick: () => act('load') }, 'Try again')));
   else if (s.loading) out.push(h('div.step', {}, h('h3', {}, s.loading.text ?? `Loading the voices, ${mb(s.loading.done)} of ${mb(s.loading.total)}`), h('progress', s.loading.text ? {} : { max: s.loading.total, value: s.loading.done }), h('p', {}, 'You can already start the call and type.')));
   else if (!s.live && s.toLoad) { const pick = h('select', { 'aria-label': 'Hearing', onchange: () => act('settings', { hearing: pick.value }) }, Object.entries(S.hearing).map(([k, v]) => h('option', { value: k, selected: k === S.settings.hearing }, `${v.label} hearing, ${mb(v.size)}`))); out.push(h('div.step', {}, h('h3', {}, 'Load the voices'), h('p', {}, 'Hearing and speaking run on your computer, so your voice never leaves it. This is one download.'), pick, h('button.k', { onclick: () => act('load') }, `Download ${mb(s.toLoad)}`), h('small', {}, 'You can also start without it and type.'))); }
@@ -191,7 +194,7 @@ function draw() { ui.page === 'team' ? drawTeam() : drawCall(); }
 const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.id !== 'say' || !!$('.new');
 function tell(m) {
   if (m.type === 'state') {
-    const first = !S.team.length, was = S.speech.live; Object.assign(S, m); ui.offline = false; if (!demo && !m.inCall && ui.inCall) leave(); if (first) ui.main = m.team[0].id;
+    const first = !S.team.length, was = S.speech.live; Object.assign(S, m); ui.offline = false; if (!demo && !m.inCall && ui.inCall && Date.now() - ui.since > 3000) leave(); if (first) ui.main = m.team[0].id;
     if (was === false && m.speech.live && ui.inCall) toast('The voices are ready. Switch the microphone on.');
     if (!S.settings.onboarded && S.speech.live && S.claude.signedIn && S.settings.me) act('settings', { onboarded: true });
     const i = $('#say'), t = i?.value, f = document.activeElement === i; if (ui.page === 'call') { if ($('#tasks') && typing()) drawTasks(); else draw(); } else if (!typing()) draw(); if (t && $('#say')) $('#say').value = t; if (f) $('#say')?.focus();
