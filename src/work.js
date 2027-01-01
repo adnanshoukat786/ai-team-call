@@ -4,6 +4,9 @@ import { Session, LOCKED } from './claude.js';
 import { judge, explain } from './safety.js';
 import { newId } from './store.js';
 import { folder } from './paths.js';
+import { shared } from './docs.js';
+import { basename, dirname } from 'node:path';
+import { real } from './safety.js';
 
 const AT_ONCE = 4, ROUNDS = 2;
 export const person = s => s.settings.me || 'the person you work for';
@@ -13,7 +16,8 @@ function brief(mate, store) {
   return `You are ${mate.name}, responsible for "${mate.role}" in a small team that works for ${person(store)}. You carry out one task now.
 Your job description: ${mate.job || 'Help with what is asked.'}
 ${s.about ? `About ${person(store)}: ${s.about}\n` : ''}${mate.notes ? `What you remember:\n${mate.notes}\n` : ''}
-Your desk is the current folder. Save new files there unless the task names another place.
+Your desk is the current folder, for drafts and notes that only you need.
+Shared documents of the team: ${shared()}. Look there when it helps. Save there what ${person(store)} or the team should read or keep: directly in this folder, as Markdown (.md) or .csv, with a clear name in plain words. Update the existing document instead of making a second one.
 ${can.folders.length ? `Folders you may use: ${can.folders.join(', ')}` : 'You have no other folders.'}
 ${can.apps.length ? `Apps you may use: ${can.apps.join(', ')}` : 'You have no apps connected.'}
 Rules:
@@ -22,6 +26,7 @@ Rules:
 - Never claim something you did not check. If you could not do it, say so.
 - The first line of your last message is exactly one of: DONE, NOT DONE, QUESTION. Use QUESTION only if you cannot go on without an answer. After that line, write the result in plain, short words for a person who does not program. Give full paths of files you made.`;
 }
+const WATCH = last => `\n\nYou look at this again and again during the day and only speak up when it matters. ${last ? `Last time you reported:\n${last}\n\n` : ''}If there is nothing new or important${last ? ' since then' : ''}, your last message is only: NOTHING NEW. Otherwise start with DONE and say only what is new.`;
 const tools = can => ['Read', 'Grep', 'Glob', 'Write', 'Edit', ...(can.web ? ['WebSearch', 'WebFetch'] : []), ...(can.terminal ? ['Bash'] : []), ...(can.apps.length || can.browser ? ['ToolSearch'] : [])];
 
 export class Work extends EventEmitter {
@@ -32,8 +37,8 @@ export class Work extends EventEmitter {
   changed(job) { this.store.saveJobs(); this.emit('job', job); }
 
   /** Puts a task on the list and starts it as soon as there is room. */
-  add(mate, text, { routineId, context } = {}) {
-    const job = { id: newId(), n: Math.max(0, ...this.store.jobs.map(j => j.n ?? 0)) + 1, mateId: mate.id, text: String(text).slice(0, 4000), state: 'wait', asks: [], step: '', result: '', at: Date.now(), ...(routineId ? { routineId } : {}) };
+  add(mate, text, { routineId, context, watch } = {}) {
+    const job = { id: newId(), n: Math.max(0, ...this.store.jobs.map(j => j.n ?? 0)) + 1, mateId: mate.id, text: String(text).slice(0, 4000), state: 'wait', asks: [], step: '', result: '', at: Date.now(), ...(routineId ? { routineId } : {}), ...(watch ? { watch: true } : {}) };
     if (context) this.context = new Map([...(this.context ?? []), [job.id, context]].slice(-50));
     this.store.jobs.push(job); this.changed(job); this.next(); return job;
   }
@@ -47,13 +52,13 @@ export class Work extends EventEmitter {
     const mate = this.store.mate(job.mateId);
     if (!mate) { Object.assign(job, { state: 'fail', result: 'This teammate is no longer in the team.' }); return this.changed(job); }
     const home = folder('desk', mate.id);
-    const s = new Session(['--no-session-persistence', '--permission-mode', 'manual', '--permission-prompt-tool', 'stdio', '--tools', tools(mate.can).join(','), ...LOCKED, ...(mate.can.apps.length ? [] : ['--strict-mcp-config']), ...(mate.can.browser ? ['--chrome'] : []), '--model', this.store.settings.workModel, '--append-system-prompt', brief(mate, this.store)], home);
-    const w = { s, mate, home, touched: false, rounds: 0, asks: new Map() };
+    const s = new Session(['--no-session-persistence', '--permission-mode', 'manual', '--permission-prompt-tool', 'stdio', '--tools', tools(mate.can).join(','), ...LOCKED, ...(mate.can.apps.length ? [] : ['--strict-mcp-config']), ...(mate.can.browser ? ['--chrome'] : []), '--model', job.watch ? this.store.settings.voiceModel : this.store.settings.workModel, '--append-system-prompt', brief(mate, this.store)], home);
+    const w = { s, mate, home, docs: new Set(), touched: false, rounds: 0, asks: new Map() };
     this.live.set(job.id, w); Object.assign(job, { state: 'work', step: 'Getting started', result: '', started: Date.now() }); this.changed(job);
     s.on('line', d => this.line(job, w, d));
     s.on('end', () => { if (this.live.get(job.id) === w) this.finish(job, 'fail', s.err ? `It stopped with an error: ${s.err.trim().slice(-400)}` : 'It stopped before it was finished.'); });
     const said = this.context?.get(job.id);
-    s.say(`${said ? `What was said in the call before this task (background only):\n${said}\n\n` : ''}Today is ${new Date().toString()}.\nYour task: ${job.text}`);
+    s.say(`${said ? `What was said in the call before this task (background only):\n${said}\n\n` : ''}Today is ${new Date().toString()}.\nYour task: ${job.text}${job.watch ? WATCH(mate.routines.find(r => r.id === job.routineId)?.last) : ''}`);
   }
   line(job, w, d) {
     if (d.type === 'control_request' && d.request?.subtype === 'can_use_tool') return this.gate(job, w, d.request_id, d.request);
@@ -64,6 +69,7 @@ export class Work extends EventEmitter {
     if (d.type !== 'result' || this.live.get(job.id) !== w) return;
     const out = String(d.result ?? '').trim();
     if (d.is_error || d.subtype !== 'success') return this.finish(job, 'fail', out || 'Claude could not finish this.');
+    if (job.watch && /^\W*NOTHING NEW\b/i.test(out)) { this.finish(job, 'quiet', ''); return this.drop(job.id); }
     const m = /^\W*(NOT DONE|DONE|QUESTION)\W*(?:\n|$|\s)/i.exec(out), body = (m ? out.slice(m[0].length) : out).trim(), kind = m?.[1].toUpperCase();
     if (kind === 'QUESTION') { Object.assign(job, { state: 'question', result: body }); this.changed(job); return this.emit('question', job); }
     if (kind === 'NOT DONE') return this.finish(job, 'fail', body);
@@ -73,7 +79,7 @@ export class Work extends EventEmitter {
   gate(job, w, id, { tool_name: tool, input }) {
     const mate = this.store.mate(job.mateId) ?? w.mate, r = judge(tool, input, mate, w.home);
     if (r.do === 'no') return w.s.answer(id, { behavior: 'deny', message: r.why });
-    if (r.do === 'go') { w.touched ||= !!r.change; return w.s.answer(id, { behavior: 'allow', updatedInput: input }); }
+    if (r.do === 'go') { w.touched ||= !!r.change; if (r.change && /^(Write|Edit)$/.test(tool)) { const f = real(String(input.file_path)); if (dirname(f) === real(shared())) w.docs.add(basename(f)); } return w.s.answer(id, { behavior: 'allow', updatedInput: input }); }
     const ask = { id: newId(), ...explain(tool, input) };
     w.asks.set(ask.id, { id, input }); job.asks.push(ask); job.state = 'ask'; this.changed(job); this.emit('ask', job, ask);
   }
@@ -115,15 +121,16 @@ export class Work extends EventEmitter {
   finish(job, state, result, checked) {
     const w = this.live.get(job.id); this.live.delete(job.id);
     w?.checker?.close(); w?.s.close();
-    Object.assign(job, { state, result, asks: [], step: '', ended: Date.now(), ...(checked ? { checked } : {}) });
-    this.changed(job); this.emit('done', job); this.next();
+    Object.assign(job, { state, result, asks: [], step: '', ended: Date.now(), ...(checked ? { checked } : {}), ...(w?.docs.size ? { docs: [...w.docs].slice(0, 10) } : {}) });
+    const r = job.watch && state === 'ok' && this.store.mate(job.mateId)?.routines.find(x => x.id === job.routineId); if (r) { r.last = result.slice(0, 3000); this.store.saveTeam(); }
+    this.changed(job); if (w?.docs.size) this.emit('docs'); if (state !== 'quiet') this.emit('done', job); this.next();
   }
   stop(id) {
     const job = this.job(id); if (!job) return;
     if (this.live.has(id)) this.finish(job, 'fail', 'You stopped this task.');
     else if (job.state === 'wait') { Object.assign(job, { state: 'fail', result: 'You stopped this task.' }); this.changed(job); }
   }
-  again(id) { const job = this.job(id), mate = job && this.store.mate(job.mateId); if (!mate || this.live.has(id)) return; this.drop(id); return this.add(mate, job.text, { routineId: job.routineId }); }
+  again(id) { const job = this.job(id), mate = job && this.store.mate(job.mateId); if (!mate || this.live.has(id)) return; this.drop(id); return this.add(mate, job.text, { routineId: job.routineId, watch: job.watch }); }
   drop(id) { if (this.live.has(id)) return; this.store.jobs = this.store.jobs.filter(j => j.id !== id); this.store.saveJobs(); this.emit('gone', id); }
   close() { for (const w of this.live.values()) { w.checker?.close(); w.s.close(); } this.live.clear(); }
 }

@@ -16,12 +16,13 @@ const COLOR = /^#[0-9a-f]{6}$/i, TIME = /^([01]\d|2[0-3]):[0-5]\d$/, DATE = /^\d
 export const SHAPES = ['round', 'square', 'pill', 'star', 'drop', 'cloud'], TOPS = ['none', 'antenna', 'ears', 'curls', 'leaf', 'horns'], EYES = ['round', 'glasses', 'sleepy', 'wide'];
 
 function cleanWhen(w = {}) {
+  if (w.kind === 'hours') { const time = TIME.test(w.time) ? w.time : '09:00', until = TIME.test(w.until) && w.until >= time ? w.until : '23:59'; return { kind: 'hours', every: one(w.every, [30, 60, 120, 240], 60), time, until, weekend: w.weekend === true }; }
   const kind = one(w.kind, ['once', 'daily', 'weekdays', 'weekly'], 'daily'), time = TIME.test(w.time) ? w.time : '09:00';
   return { kind, time, ...(kind === 'once' ? { date: DATE.test(w.date) ? w.date : new Date().toLocaleDateString('sv') } : {}), ...(kind === 'weekly' ? { day: Number.isInteger(w.day) && w.day >= 0 && w.day < 7 ? w.day : 1 } : {}) };
 }
 function cleanRoutine(r, old) {
   const when = cleanWhen(r.when), on = r.on !== false, same = old && old.on === on && JSON.stringify(old.when) === JSON.stringify(when);
-  return { id: typeof r.id === 'string' && /^[\w-]{1,20}$/.test(r.id) ? r.id : newId(), text: text(r.text, 2000), when, on, next: same ? old.next : on ? nextRun(when) : null };
+  return { id: typeof r.id === 'string' && /^[\w-]{1,20}$/.test(r.id) ? r.id : newId(), text: text(r.text, 2000), when, on, next: same ? old.next : on ? nextRun(when) : null, ...(old?.last && old.text === text(r.text, 2000) ? { last: old.last } : {}) };
 }
 /** Checks everything that comes from the page or from a shared file. */
 export function cleanMate(m, old) {
@@ -49,7 +50,7 @@ export function importMate(m) {
 /** What is shared: never folders, apps, notes or other private things. */
 export const exportMate = ({ name, role, job, voice, look, routines }) => ({ format: 'ai-team-call/teammate@1', name, role, job, voice, look, routines: routines.map(({ text, when }) => ({ text, when })) });
 
-const DEFAULTS = { me: '', about: '', hearing: 'parakeet', check: true, bargeIn: true, appsAsked: false, voiceModel: 'sonnet', workModel: 'opus', onboarded: false };
+const DEFAULTS = { me: '', about: '', hearing: 'parakeet', check: true, recap: true, bargeIn: true, appsAsked: false, voiceModel: 'sonnet', workModel: 'opus', onboarded: false };
 export class Store {
   constructor() {
     this.settings = { ...DEFAULTS, ...read('settings.json', {}) };
@@ -70,7 +71,7 @@ export class Store {
     if ('me' in s) n.me = text(s.me, 40); if ('about' in s) n.about = text(s.about, 4000);
     n.hearing = one(s.hearing, ['parakeet', 'moonshine'], n.hearing);
     for (const k of ['voiceModel', 'workModel']) n[k] = one(s[k], ['haiku', 'sonnet', 'opus'], n[k]);
-    for (const k of ['check', 'bargeIn', 'onboarded', 'appsAsked']) if (typeof s[k] === 'boolean') n[k] = s[k];
+    for (const k of ['check', 'recap', 'bargeIn', 'onboarded', 'appsAsked']) if (typeof s[k] === 'boolean') n[k] = s[k];
     write('settings.json', n);
   }
   mate(id) { return this.team.find(m => m.id === id); }

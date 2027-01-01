@@ -6,12 +6,15 @@ import { Chunks } from './chunks.js';
 import { route, echo, unecho, noise } from './route.js';
 import { folder } from './paths.js';
 import { person, doing } from './work.js';
+import { shared, list as documents } from './docs.js';
 
-const WARM = 4, FILL = ['Hmm, let me think.', 'One moment.', 'Let me see.'], LOOK = ['Let me look.', 'One second, I\'ll check.', 'Let me check that.'];
+const WARM = 4, FILL = ['Hmm, let me think.', 'One moment.', 'Let me see.'], ROUND = ['Okay, give us a second.', 'Sure, we\'re having a look.'], LOOK = ['Let me look.', 'One second, I\'ll check.', 'Let me check that.'];
 const OPEN = /(?:[,:;…-]|\b(?:and|or|but|so|because|the|an?|to|for|with|from|in|on|of|my|your|that|which|if|when|is|are|um|uh))\W*$/i;      // the sentence is not over yet
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-/** "weekdays 08:30", "daily 7:00", "monday 09:00", "2027-02-01 10:00" */
+/** "hourly 09:00-17:00", "weekdays 08:30", "daily 7:00", "monday 09:00", "2027-02-01 10:00" */
 export function parseWhen(s) {
+  const h = /^(half-?hourly|hourly)\s+(\d{1,2}):(\d\d)\s*(?:-|–|to)\s*(\d{1,2}):(\d\d)$/i.exec(s.trim());
+  if (h) return h[2] > 23 || h[4] > 23 || h[3] > 59 || h[5] > 59 ? null : { kind: 'hours', every: /^half/i.test(h[1]) ? 30 : 60, time: h[2].padStart(2, '0') + ':' + h[3], until: h[4].padStart(2, '0') + ':' + h[5] };
   const m = /^(\S+)\s+(?:at\s+)?(\d{1,2}):(\d\d)$/i.exec(s.trim()); if (!m || m[2] > 23 || m[3] > 59) return null;
   const time = m[2].padStart(2, '0') + ':' + m[3], k = m[1].toLowerCase(), day = DAYS.indexOf(k.replace(/s$/, ''));
   if (k === 'daily' || k === 'weekdays') return { kind: k, time };
@@ -23,8 +26,8 @@ function voicePrompt(mate, store) {
   const me = person(store), others = store.team.filter(m => m.id !== mate.id);
   return `You are ${mate.name}, responsible for "${mate.role}", in a live voice call with ${me}. Your words are spoken aloud by a speech engine.
 Your job description: ${mate.job || 'Help with what is asked.'}
-${store.settings.about ? `About ${me}: ${store.settings.about}\n` : ''}${mate.notes ? `What you remember:\n${mate.notes}\n` : ''}${others.length ? `Your teammates: ${others.map(m => `${m.name} (${m.role})`).join(', ')}.` : ''}
-What you can use: ${[mate.can.web && 'the web', ...mate.can.apps.map(x => x.replace(/^claude\.ai /, '')), ...mate.can.folders, mate.can.browser && 'the browser (only in a task)', mate.can.files && 'changing files (only in a task)', mate.can.terminal && 'commands (only in a task)'].filter(Boolean).join(', ') || 'only your own desk folder'}. If something else is needed, say in half a sentence that it can be switched on in the team settings.
+${store.settings.about ? `About ${me}: ${store.settings.about}\n` : ''}${mate.notes ? `What you remember:\n${mate.notes}\n` : ''}${others.length ? `Your teammates: ${others.map(m => `${m.name} (${[m.role, ...m.can.apps.map(x => x.replace(/^claude\.ai /, ''))].join(', ')})`).join(', ')}.` : ''}
+What you can use: ${[mate.can.web && 'the web', ...mate.can.apps.map(x => x.replace(/^claude\.ai /, '')), ...mate.can.folders, mate.can.browser && 'the browser (only in a task)', mate.can.files && 'changing files (only in a task)', mate.can.terminal && 'commands (only in a task)'].filter(Boolean).join(', ') || 'only your own desk folder'}. The team shares documents in the folder ${shared()}. You can read them during the call, and write them in a task. If something else is needed, say in half a sentence that it can be switched on in the team settings.
 
 How you talk:
 - Like a good colleague who knows their job: warm, direct, short. One to three sentences. The answer comes first.
@@ -33,13 +36,14 @@ How you talk:
 - Spoken English with contractions and short sentences that are easy to follow. No lists, no markdown, no emojis, no links, no stage directions. Say numbers and dates the way people say them.
 - The words come from speech recognition and the speaker may not be a native speaker. Work out what was meant from the context. If it really makes no sense, ask one short question.
 - If you do not know something, say so. Never say you did, checked or sent something that did not happen.
-- If it clearly belongs to a teammate, hand over in a few words.
+- If it needs something you cannot use and a teammate can, or it clearly belongs to a teammate, hand over at once in a few words with a PASS line. Do not try it yourself first.
 
 Looking things up: during the call you can use your tools to read, for example search mails, look at the calendar or search the web. Do it right away for anything that takes a few seconds. Say nothing before you look, the app fills the pause. Use as few steps as possible, then answer in your own words. Pick what matters, do not read everything out.
 
 Everything that takes longer or changes, writes or sends something is a task that runs in the background while you keep talking. To make things happen, add lines at the very end of your answer, each on its own line. They are not spoken:
 DO: <complete task for yourself, with everything needed to do it>
 TASK: <daily|weekdays|monday..sunday|YYYY-MM-DD> <HH:MM> | <a task for later or for every time>
+TASK: hourly <HH:MM>-<HH:MM> | <something to keep an eye on during the day. You will only speak up when there is something new>
 ANSWER: <task number> | <the answer to a task that waits for one>
 STOP: <task number>
 PASS: <teammate name>
@@ -93,14 +97,14 @@ live = false; log = []; voices = new Map(); queue = []; playing = false; spoken 
   add(who, text) { this.log.push({ who, text, at: Date.now() }); if (this.log.length > 200) { this.log.splice(0, 50); for (const v of this.voices.values()) v.seen = Math.max(0, v.seen - 50); } this.store.saveTalk(); }
 
   join(first) {
-    if (this.live) return; this.live = true; this.echoes = 0; this.part = ''; this.talking = false; if (this.store.mate(first)) this.last = first; this.speech.deafen();
+    if (this.live) return; this.live = true; this.since = Date.now(); this.echoes = 0; this.part = ''; this.talking = false; if (this.store.mate(first)) this.last = first; this.speech.deafen();
     const m = this.store.mate(this.last) ?? this.store.team[0], me = this.store.settings.me, wait = this.work.open().filter(j => ['ask', 'question'].includes(j.state)).length, h = new Date().getHours();
     this.line(m, `${h < 12 ? 'Good morning' : h < 18 ? 'Hi' : 'Good evening'}${me ? ' ' + me : ''}! ${wait ? (wait > 1 ? `${wait} things are waiting for your decision.` : 'One thing is waiting for your decision.') : 'What do we start with?'}`);
     this.warm(m);
   }
   /** Someone clicked on a teammate. */
   hi(id) { const m = this.store.mate(id); if (!m || !this.live) return; this.hush(); this.clear(t => t.report); this.line(m, `${m.name} here. What can I do?`); }
-  leave() { this.live = false; clearTimeout(this.holdOn); clearTimeout(this.wait); this.hush(); this.clear(() => false); for (const v of this.voices.values()) v.s.close(); this.voices.clear(); this.spoken = ''; }
+  leave() { if (this.live) this.emit('over', this.log.filter(l => l.at >= this.since)); this.live = false; clearTimeout(this.holdOn); clearTimeout(this.wait); this.hush(); this.clear(() => false); for (const v of this.voices.values()) v.s.close(); this.voices.clear(); this.spoken = ''; }
   refresh(id) { const v = this.voices.get(id); if (v && !v.now) { v.s.close(); this.voices.delete(id); } else if (v) v.stale = true; }
   refreshAll() { for (const id of this.voices.keys()) this.refresh(id); }
 
@@ -141,9 +145,9 @@ live = false; log = []; voices = new Map(); queue = []; playing = false; spoken 
     this.hush(); this.clear(t => t.report);
     const who = this.store.mate(to) ? [this.store.mate(to)] : route(text, this.store.team, this.last), all = who.length > 1;
     this.add('me', text); this.send({ type: 'heard', text });
-    const list = who.map((mate, i) => ({ mate, said: text, rest: all ? ` (${who.map(m => m.name).join(', ')} were all asked and answer one after the other. Speak only for your part, in one or two short sentences. ${i ? 'Do not greet again at length. ' : ''}Say what is new or matters today, not what your job is. If there is nothing, say that in a few words.)` : '', passes: 0 }));
+    const list = who.map((mate, i) => ({ mate, said: text, rest: all ? ` (${who.map(m => m.name).join(', ')} were all asked and answer one after the other. Speak only for your part, in one or two short sentences. Greet in two words at most. Say what is new or matters today, not what your job is. If there is nothing, say that in a few words.)` : '', passes: 0 }));
+    if (all) { const g = {}; for (const q of list) { q.group = g; q.turn = this.begin(q); } }                       // all think at once, and whoever is ready first speaks first
     this.queue.unshift(...list); this.next();
-    for (const q of list.slice(1)) q.turn ??= this.begin(q);                                                         // the others already think while the first one speaks
   }
   clear(keep) { for (const q of this.queue) if (!keep(q)) this.cancel(q.turn); this.queue = this.queue.filter(keep); }
   cancel(t) { if (!t) return; t.over = true; clearTimeout(t.fill); t.go?.(); t.voice?.cut(); }
@@ -162,21 +166,22 @@ live = false; log = []; voices = new Map(); queue = []; playing = false; spoken 
     const open = this.work.open().map(j => `#${j.n} ${this.store.mate(j.mateId)?.name}: ${j.text.slice(0, 120)} (${{ wait: 'waiting to start', work: 'in progress', ask: 'waits for a click on the screen', question: 'asks: ' + j.result.slice(0, 300) }[j.state]})`);
     const ended = v.seen ? [] : this.store.jobs.filter(j => ['ok', 'fail'].includes(j.state)).slice(-6).map(j => `#${j.n} ${this.store.mate(j.mateId)?.name ?? 'Former teammate'}, ${new Date(j.ended ?? j.at).toString().slice(0, 21)}: ${j.text.slice(0, 120)} -> ${j.state === 'ok' ? 'done' : 'not done'}: ${j.result.replace(/\s+/g, ' ').slice(0, 260)}`);
     const plan = v.seen ? [] : v.mate.routines.filter(r => r.on && r.next).map(r => `${new Date(r.next).toString().slice(0, 21)}: ${r.text.slice(0, 120)}`);
+    const docs = v.seen ? [] : documents().slice(0, 12).map(d => d.name);
     const from = Math.max(v.seen, this.log.length - 20), news = this.log.slice(from, -1).map(l => `${l.who === 'me' ? person(this.store) : l.who}${Date.now() - l.at > 36e5 ? ` (${new Date(l.at).toString().slice(0, 21)})` : ''}: ${l.text}`);
-    return `[${new Date().toString().slice(0, 21)}${open.length ? `\nOpen tasks:\n${open.join('\n')}` : ''}${ended.length ? `\nFinished tasks (information only):\n${ended.join('\n')}` : ''}${plan.length ? `\nYour planned tasks:\n${plan.join('\n')}` : ''}${news.length ? `\nSaid ${v.seen ? 'since you last spoke' : 'before'}:\n${news.join('\n')}` : ''}]\n`;
+    return `[${new Date().toString().slice(0, 21)}${open.length ? `\nOpen tasks:\n${open.join('\n')}` : ''}${ended.length ? `\nFinished tasks (information only):\n${ended.join('\n')}` : ''}${plan.length ? `\nYour planned tasks:\n${plan.join('\n')}` : ''}${docs.length ? `\nShared documents, newest first: ${docs.join(', ')}` : ''}${news.length ? `\nSaid ${v.seen ? 'since you last spoke' : 'before'}:\n${news.join('\n')}` : ''}]\n`;
   }
   /** A teammate starts to think. What it says waits in `parts` until it is its turn to speak. */
   begin(q) {
-    const mate = this.store.mate(q.mate.id), turn = { id: ++this.n, q, mate, over: false, on: false, i: 0, all: '', at: Date.now(), parts: [], orders: [], looked: false, sending: Promise.resolve() };
+    const mate = this.store.mate(q.mate.id), turn = { id: ++this.n, q, mate, over: false, on: false, i: 0, all: '', at: Date.now(), parts: [], orders: [], looked: false, ready: false, sending: Promise.resolve() }; turn.first = new Promise(ok => { turn.start = () => { turn.ready = true; ok(); }; });
     if (q.fixed) { this.speak(turn, q.fixed); turn.asked = Promise.resolve(''); return turn; }
     const v = turn.voice = this.voice(mate), cut = new Chunks(t => this.speak(turn, t), (k, x) => turn.orders.push([k, x]));
-    const look = (tool, input) => { if (tool === 'ToolSearch') return; if (!/^(Read|Grep|Glob)$/.test(tool)) turn.looked = true; if (turn.on) { this.send({ type: 'doing', mate: mate.id, text: doing(tool, input) }); if (!turn.i && !turn.parts.length && this.speech.live && !q.report) this.speak(turn, LOOK[turn.id % LOOK.length], true); } };
+    const look = (tool, input) => { if (tool === 'ToolSearch') return; if (!/^(Read|Grep|Glob)$/.test(tool) || String(input?.file_path ?? input?.path ?? '').startsWith(shared())) turn.looked = true; if (turn.on) { this.send({ type: 'doing', mate: mate.id, text: doing(tool, input) }); if (!turn.i && !turn.parts.length && this.speech.live && !q.report) this.speak(turn, LOOK[turn.id % LOOK.length], true); } };
     const prompt = this.context(v) + (q.report ? q.said : `${person(this.store)} says: ${q.said}${q.rest ?? ''}`); v.seen = Math.max(1, this.log.length);
-    turn.asked = v.ask(prompt, turn, t => cut.add(t), look).then(why => { if (!turn.over) cut.end(); return why; });
+    turn.asked = v.ask(prompt, turn, t => cut.add(t), look).then(why => { if (!turn.over) cut.end(); turn.start(); return why; });
     return turn;
   }
   speak(turn, text, keep = false) {
-    if (!turn.on) return turn.parts.push([text, keep]);
+    if (!turn.on) { turn.parts.push([text, keep]); return turn.start(); }
     clearTimeout(turn.fill); const i = turn.i++; if (!keep) turn.all += (turn.all ? ' ' : '') + text;
     const clip = this.speech.say(text, turn.mate.voice, keep).catch(() => null);
     turn.sending = turn.sending.then(async () => {
@@ -188,6 +193,16 @@ live = false; log = []; voices = new Map(); queue = []; playing = false; spoken 
   }
   async next() {
     if (this.turn || this.playing || !this.live || !this.queue.length) return;
+    const g = this.queue[0].group;
+    if (g) {
+      const mine = this.queue.filter(q => q.group === g), i = this.queue.findIndex(q => q.group === g && q.turn.ready);
+      if (i < 0) {
+        const first = mine[0]; if (g.waits) return; g.waits = true; this.send({ type: 'think', turn: 0, mate: first.mate.id });
+        if (!g.told && this.speech.live) g.fill = setTimeout(() => { if (this.live && !this.turn && !this.playing && !this.talking && this.queue.some(q => q.group === g) && !this.queue.some(q => q.group === g && q.turn.ready)) { this.queue.unshift({ mate: first.mate, fixed: ROUND[this.n % ROUND.length] }); this.next(); } }, 1500);
+        g.told = true; await Promise.race(mine.map(q => q.turn.first)); g.waits = false; clearTimeout(g.fill); return this.next();
+      }
+      if (i) this.queue.unshift(...this.queue.splice(i, 1));
+    }
     const q = this.queue.shift(), mate = this.store.mate(q.mate.id); if (!mate) { this.cancel(q.turn); return this.next(); }
     this.spoken = this.spoken.slice(-400); const turn = this.turn = q.turn ?? this.begin(q); turn.on = true; this.last = mate.id;
     this.send({ type: 'think', turn: turn.id, mate: mate.id });

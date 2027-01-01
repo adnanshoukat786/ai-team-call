@@ -16,3 +16,7 @@ test('the ready-made teammates are valid, and nothing of them runs by itself', (
 });
 test('the page has the same shapes as the app', () => { const s = readFileSync(new URL('../web/character.js', import.meta.url), 'utf8'); for (const [n, l] of Object.entries({ SHAPES, TOPS, EYES })) assert(s.includes(`${n} = [${l.map(x => `'${x}'`).join(', ')}]`), n); });
 test('the page never turns text into HTML', () => { for (const f of readdirSync(new URL('../web/', import.meta.url)).filter(f => f.endsWith('.js'))) assert(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/.test(readFileSync(new URL('../web/' + f, import.meta.url), 'utf8')), f); });
+test('documents: Markdown and tables become page parts, and strange links do not work', async () => {
+  const { paper, sheet } = await import('../web/paper.js'), h = (t, p, ...k) => `<${t}${p?.href ? ' ' + p.href : ''}>${k.flat(9).join('')}</>`, md = t => paper(h, t).join('');
+  assert.equal(md('# Hi\n\nA **b** [c](https://x.example)'), '<h1>Hi</><p>A <b>b</> <a https://x.example>c</></>'); assert(!md('[x](javascript:alert(1))').includes('<a')); assert.match(md('- a\n- [x] b'), /<li>a<\/><li.box>☑ b/); assert.match(md('|a|b|\n|--|--|\n|1|2|'), /<th>a<\/>.*<td>2/); assert.match(sheet(h, 'a;b\n"x;1";2')[0], /<td>x;1</); for (const t of ['|', '>', '```', '#', '- ', '1. a\nb | c', 'a\n| b']) md(t);
+});

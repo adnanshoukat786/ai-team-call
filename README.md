@@ -17,6 +17,8 @@ Create teammates, give them tasks, and talk to them like colleagues. They ask be
 - **They know what is going on.** Teammates look into your mail, calendar, shop or the web while you talk, and answer with real names, numbers and dates.
 - **Make your own team.** Name, job, voice, color, shape, hat. Or describe who you need in one sentence.
 - **Give real tasks, now or every Monday.** They work in the background while you keep talking.
+- **They keep an eye on things.** "Watch my inbox between nine and five." You only hear from them when something is new.
+- **One place for documents.** Plans, lists and notes from every call are in shared documents that the whole team can read and improve.
 - **You decide.** Before anything is sent, deleted or paid, you see exactly what will happen and click yes or no.
 - **Private voice.** Hearing and speaking run on your computer. No extra service, no extra key.
 
@@ -46,6 +48,7 @@ Type your first name, load the voices once (843 MB, or 606 MB with the smaller h
 | "Mia, who is waiting for a reply?" | Mia looks into your mail and tells you |
 | "Draft an answer to the first one." | Mia works in the background and shows you the result |
 | "June, send me a plan every weekday at eight." | It is on the list and runs by itself |
+| "Keep an eye on new orders until five." | June looks every hour and only speaks up when there is something new |
 | "Remember that I like short mails." | Saved, also for the next call |
 
 ### 2. Say yes or no
@@ -68,11 +71,17 @@ Change the job in your own words. Switch on only the apps and folders this teamm
 
 ### 5. Plan tasks
 
-Add a task for now, once, every day, every weekday or every week. Tasks run while the app is open. If it was closed, you are asked before a missed task starts.
+Add a task for now, once, every day, every weekday or every week. Or choose **Keep an eye on it**: the teammate looks again and again in the hours you set, and stays silent if nothing is new. Tasks run while the app is open. If it was closed, you are asked before a missed task starts.
 
 <img src="docs/5-task.png" alt="Planning a weekly task for Pax" width="100%">
 
-### 6. Share a teammate
+### 6. Work on documents together
+
+Say "save that as a list" and it appears under **Documents**. Read it, edit it, or ask any teammate to change it. Write down once how your company works, and everyone in the team can look it up. After a call you find short notes there with what was decided and who does what.
+
+<img src="docs/6-documents.png" alt="A shared document with late invoices, and a field to ask a teammate for a change" width="100%">
+
+### 7. Share a teammate
 
 **Share as a file** saves the name, job, look, voice and tasks. Your folders, apps and notes stay with you. A friend opens it with **Open a shared teammate file**.
 
@@ -105,7 +114,7 @@ Connect it in [Claude](https://claude.ai/customize/connectors), then click **loo
 <details>
 <summary><b>Where is my data?</b></summary>
 
-In the folder `.ai-team-call` in your home folder: team, tasks, settings, voices and the last 60 sentences of your calls. Delete it to remove everything. What you say goes to Claude as text, and what teammates read for you too.
+In the folder `.ai-team-call` in your home folder: team, tasks, settings, documents, voices and the last 60 sentences of your calls. The documents are normal Markdown files in `shared`. Delete it to remove everything. What you say goes to Claude as text, and what teammates read for you too.
 
 </details>
 <details>
@@ -120,6 +129,7 @@ It is not tested there yet. If you try it, please tell us in an issue what happe
 | A teammate wants to | What happens |
 | --- | --- |
 | Look something up in a place you allowed | It just does it |
+| Save or change a shared document | It just does it |
 | Change a file in a folder you allowed | It does it, or asks first if you prefer |
 | Send, delete, pay, post, or run a command that changes something | **It always asks you first** |
 | Open files with passwords and keys | Never |

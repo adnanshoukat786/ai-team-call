@@ -2,6 +2,7 @@ import { Character, SHAPES, TOPS, EYES, tint, ink } from './character.js';
 import { Player, Mic, sound } from './audio.js';
 import { TEMPLATES } from './templates.js';
 import { live } from './live.js';
+import { paper, sheet } from './paper.js';
 
 const $ = s => document.querySelector(s), root = $('#app');
 /** Builds page parts. Text always goes in as text, never as HTML. */
@@ -12,12 +13,13 @@ function h(tag, props = {}, ...kids) {
 }
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], COLORS = ['#ff6a3d', '#2f6bff', '#f7b500', '#12a87b', '#d8478f', '#7a5cf0', '#8cc63f'];
 const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), day = t => { const d = new Date(t), n = new Date(), k = Math.round((new Date(d).setHours(0, 0, 0, 0) - n.setHours(0, 0, 0, 0)) / 864e5); return k === 0 ? 'today' : k === 1 ? 'tomorrow' : k === -1 ? 'yesterday' : d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }); };
-const whenText = w => ({ daily: 'Every day', weekdays: 'Every weekday', weekly: `Every ${DAYS[w.day]}`, once: w.date && day(new Date(w.date + 'T12:00')).replace(/^./, c => c.toUpperCase()) }[w.kind] + ` at ${clock(new Date(`2027-01-01T${w.time}`))}`);
+const at = t => clock(new Date(`2027-01-01T${t}`)), EVERY = { 30: 'Every 30 minutes', 60: 'Every hour', 120: 'Every 2 hours', 240: 'Every 4 hours' };
+const whenText = w => w.kind === 'hours' ? `${EVERY[w.every]}, ${at(w.time)} to ${at(w.until)}${w.weekend ? '' : ', weekdays'}` : ({ daily: 'Every day', weekdays: 'Every weekday', weekly: `Every ${DAYS[w.day]}`, once: w.date && day(new Date(w.date + 'T12:00')).replace(/^./, c => c.toUpperCase()) }[w.kind] + ` at ${at(w.time)}`);
 const mb = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
 const LABEL = { round: 'Round', square: 'Block', pill: 'Pill', star: 'Star', drop: 'Drop', cloud: 'Cloud', none: 'None', antenna: 'Antenna', ears: 'Ears', curls: 'Curls', leaf: 'Leaf', horns: 'Horns', glasses: 'Glasses', sleepy: 'Relaxed', wide: 'Big' };
 let toastTimer; const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => e.classList.remove('on'), Math.max(3500, t.length * 75)); };
 
-const S = { team: [], settings: {}, jobs: [], speech: {}, claude: {}, voices: {}, hearing: {} };
+const S = { team: [], settings: {}, jobs: [], speech: {}, claude: {}, voices: {}, hearing: {}, docs: [] };
 const demo = new URLSearchParams(location.search).has('demo') || !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const ui = { page: 'call', edit: null, main: null, inCall: false, micOn: false, open: new Set(), offline: false, adding: false };
 const mate = id => S.team.find(m => m.id === id);
@@ -107,8 +109,9 @@ function drawTasks() {
     ...by('missed').map(j => h('div.t', {}, h('small', {}, j.offered ? `${name(j)} suggests` : `${name(j)}, missed ${day(j.at)} at ${clock(j.at)}`), h('h3', {}, j.text), h('div.acts', {}, h('button', { onclick: () => act('again', { job: j.id }) }, 'Do it now'), h('button', { onclick: () => act('drop', { job: j.id }) }, 'Skip')))),
     ...by('work', 'wait').map(j => h('div.t', { style: { '--dot': mate(j.mateId)?.look.color ?? '#1c1a24' } }, h('small', {}, j.state === 'wait' ? `${name(j)}, next in line` : `${name(j)}: ${j.step || 'Working'}`), h('h3', {}, j.text), j.state === 'work' && h('div.run', {}, h('i')), h('div.acts', {}, h('button', { onclick: () => act('stop', { job: j.id }) }, 'Stop')))),
     ...plan.slice(0, 5).map(({ m, r }) => h('div.t', {}, h('small', {}, `${m.name}, ${day(r.next)} at ${clock(r.next)}`), h('h3', {}, r.text))),
-    ...ended.map(j => h('details.t', { class: j.state === 'fail' ? 'bad' : '', open: ui.open.has(j.id), ontoggle: e => e.target.open ? ui.open.add(j.id) : ui.open.delete(j.id) }, h('summary', {}, h('small', {}, `${name(j)}, ${j.state === 'ok' ? 'done' : 'not done'} ${day(j.ended ?? j.at)} at ${clock(j.ended ?? j.at)}${j.checked === 'ok' ? ', checked' : j.checked === 'open' ? ', check unclear' : ''}`), h('h3', {}, j.text)), h('div.out', {}, j.result), h('div.acts', {}, h('button', { onclick: () => act('again', { job: j.id }) }, 'Do it again'), h('button', { onclick: () => act('drop', { job: j.id }) }, 'Remove')))),
+    ...ended.map(j => h('details.t', { class: j.state === 'fail' ? 'bad' : '', open: ui.open.has(j.id), ontoggle: e => e.target.open ? ui.open.add(j.id) : ui.open.delete(j.id) }, h('summary', {}, h('small', {}, `${name(j)}, ${j.state === 'ok' ? 'done' : 'not done'} ${day(j.ended ?? j.at)} at ${clock(j.ended ?? j.at)}${j.checked === 'ok' ? ', checked' : j.checked === 'open' ? ', check unclear' : ''}`), h('h3', {}, j.text)), h('div.out', {}, j.result), h('div.acts', {}, (j.docs ?? []).filter(n => S.docs.some(d => d.name === n)).map(n => h('button.k', { onclick: () => openDoc(n) }, `Open ${title(n)}`)), h('button', { onclick: () => act('again', { job: j.id }) }, 'Do it again'), h('button', { onclick: () => act('drop', { job: j.id }) }, 'Remove')))),
     any || ui.adding ? '' : h('p.empty', {}, 'Nothing here yet. Ask for something in the call, or plan a task with a time.'));
+  if (S.docs.length || !setup.length) box.append(h('header', { style: { 'margin-top': '10px' } }, h('h2', {}, 'Documents'), h('button', { onclick: () => openDoc() }, S.docs.length ? 'Show all' : 'New')), ...S.docs.slice(0, 3).map(docRow));
   box.scrollTop = top;
 }
 addEventListener('focusout', () => setTimeout(() => { if (ui.later) { ui.later = false; drawTasks(); } }));
@@ -142,13 +145,37 @@ function needApp(text, m) {
 /** One form for new tasks and for changing old ones. */
 function taskForm({ pick, mateId, old, done }) {
   const text = h('textarea', { placeholder: 'What should be done? For example: look for unpaid invoices and list them by date.', 'aria-label': 'What should be done?', value: old?.text ?? '' }), who = h('select', { 'aria-label': 'Who' }, S.team.map(m => h('option', { value: m.id, selected: m.id === ui.main }, m.name)));
-  const kind = h('select', { 'aria-label': 'When', onchange: () => sync() }, [...(old ? [] : [['now', 'Now']]), ['once', 'Once'], ['daily', 'Every day'], ['weekdays', 'Every weekday'], ['weekly', 'Every week']].map(([v, t]) => h('option', { value: v, selected: v === old?.when.kind }, t)));
+  const kind = h('select', { 'aria-label': 'When', onchange: () => sync() }, [...(old ? [] : [['now', 'Now']]), ['once', 'Once'], ['daily', 'Every day'], ['weekdays', 'Every weekday'], ['weekly', 'Every week'], ['hours', 'Keep an eye on it']].map(([v, t]) => h('option', { value: v, selected: v === old?.when.kind }, t)));
   const date = h('input', { type: 'date', 'aria-label': 'Date', value: old?.when.date ?? new Date().toLocaleDateString('sv') }), dayOf = h('select', { 'aria-label': 'Day' }, [1, 2, 3, 4, 5, 6, 0].map(d => h('option', { value: d, selected: d === (old?.when.day ?? 1) }, DAYS[d]))), time = h('input', { type: 'time', 'aria-label': 'Time', value: old?.when.time ?? '09:00' });
-  const sync = () => { date.hidden = kind.value !== 'once'; dayOf.hidden = kind.value !== 'weekly'; time.hidden = kind.value === 'now'; }; sync();
-  const ok = () => { if (!text.value.trim()) return text.focus(); const when = { kind: kind.value, time: time.value, date: date.value, day: Number(dayOf.value) }; if (when.kind === 'once' && new Date(`${when.date}T${when.time}`) < Date.now()) return toast('This time is already over. Please choose a later one.'); document.activeElement?.blur(); act(old ? 'routine' : 'task', old ? { mateId, id: old.id, text: text.value, when, on: true } : { mateId: pick ? who.value : mateId, text: text.value, when }, done); };
+  const every = h('select', { 'aria-label': 'How often' }, Object.entries(EVERY).map(([v, t]) => h('option', { value: v, selected: Number(v) === (old?.when.every ?? 60) }, t))), until = h('input', { type: 'time', 'aria-label': 'Until', value: old?.when.until ?? '17:00' }), days = h('select', { 'aria-label': 'On which days' }, [['', 'Weekdays'], ['1', 'Every day']].map(([v, t]) => h('option', { value: v, selected: !!v === !!old?.when.weekend }, t))), to = h('span.to', {}, 'to'), info = h('p.hint', {}, 'Looks again and again during these hours, and only speaks up when something is new. Every look uses a little of your Claude plan.');
+  const sync = () => { date.hidden = kind.value !== 'once'; dayOf.hidden = kind.value !== 'weekly'; time.hidden = kind.value === 'now'; for (const x of [every, until, days, to, info]) x.hidden = kind.value !== 'hours'; }; sync();
+  const ok = () => { if (!text.value.trim()) return text.focus(); const when = { kind: kind.value, time: time.value, date: date.value, day: Number(dayOf.value), ...(kind.value === 'hours' ? { every: Number(every.value), until: until.value, weekend: !!days.value } : {}) }; if (when.kind === 'hours' && when.until < when.time) return toast('The end must be later than the start.'); if (when.kind === 'once' && new Date(`${when.date}T${when.time}`) < Date.now()) return toast('This time is already over. Please choose a later one.'); document.activeElement?.blur(); act(old ? 'routine' : 'task', old ? { mateId, id: old.id, text: text.value, when, on: true } : { mateId: pick ? who.value : mateId, text: text.value, when }, done); };
   const hint = h('div'), check = () => hint.replaceChildren(needApp(text.value, mate(pick ? who.value : mateId))); text.addEventListener('input', check); who.addEventListener('change', check); check();
   setTimeout(() => text.focus());
-  return h('div.new', {}, text, hint, h('div.row', {}, pick && who, kind, dayOf, date, time), h('div.acts', {}, h('button.k', { onclick: ok }, old ? 'Save' : 'Add task'), h('button.bare', { onclick: done }, 'Cancel')));
+  return h('div.new', {}, text, hint, h('div.row', {}, pick && who, kind, dayOf, date, every, days, time, to, until), info, h('div.acts', {}, h('button.k', { onclick: ok }, old ? 'Save' : 'Add task'), h('button.bare', { onclick: done }, 'Cancel')));
+}
+
+/* ---------- shared documents ---------- */
+const title = n => n.replace(/\.(md|txt)$/i, ''), docRow = d => h('button.doc', { class: ui.page === 'docs' && ui.doc?.name === d.name ? 'on' : '', onclick: () => openDoc(d.name) }, h('span', {}, title(d.name)), h('small', {}, `${day(d.at).replace(/^./, c => c.toUpperCase())} at ${clock(d.at)}`));
+async function openDoc(name) {
+  if (ui.dirty && !confirmOnce()) return; ui.dirty = false; ui.page = 'docs'; ui.editing = false; name ??= S.docs[0]?.name; ui.doc = null; const d = S.docs.find(x => x.name === name);
+  if (d?.text) ui.doc = await act('doc', { name }) ?? null; else if (d) ui.doc = { name, closed: true }; draw();
+}
+let warned = 0; const confirmOnce = () => { if (Date.now() - warned < 6000) return true; warned = Date.now(); toast('You have not saved your changes. Click again to leave without saving.'); return false; };
+function drawDocs() {
+  const d = ui.doc, back = () => { if (ui.dirty && !confirmOnce()) return; ui.dirty = false; ui.page = 'call'; draw(); }; let main;
+  if (!d) main = h('section.card.paper', {}, h('div.empty', {}, h('h2', {}, 'Nothing here yet'), h('p', {}, 'Ask a teammate for a list, a plan or a text, and say that they should save it. Everyone in your team can read what is here.')));
+  else if (ui.editing) {
+    const name = h('input', { value: d.name ? title(d.name) : '', placeholder: 'Name of the document', disabled: !!d.name, 'aria-label': 'Name' }), text = h('textarea', { value: d.text, 'aria-label': 'Text', placeholder: 'For example: our prices, how we answer customers, what every teammate should know.', oninput: () => { ui.dirty = true; } });
+    const ok = async () => { if (!name.value.trim()) return name.focus(); const r = await act('docsave', { name: d.name ?? name.value.trim(), text: text.value, at: d.at ?? 0 }); if (r) { ui.dirty = false; ui.editing = false; ui.doc = { ...r, text: text.value }; draw(); } };
+    main = h('section.card.paper.edit', {}, h('div.top', {}, name, h('button.k', { onclick: ok }, 'Save'), h('button.bare', { onclick: () => { ui.dirty = false; ui.editing = false; if (!d.name) return openDoc(); draw(); } }, 'Cancel')), text); setTimeout(() => (d.name ? text : name).focus());
+  } else {
+    let sure = false; const asks = S.team.slice(0, 24), who = h('select', { 'aria-label': 'Who' }, asks.map(m => h('option', { value: m.id, selected: m.id === ui.main }, m.name))), q = h('input', { placeholder: 'Ask for a change, for example: make it shorter', 'aria-label': 'What should change?' });
+    main = h('section.card.paper', {}, h('div.top', {}, h('h1', {}, title(d.name)), !d.closed && h('button', { onclick: () => { ui.editing = true; draw(); } }, 'Edit'), h('button.danger', { onclick: async e => { if (!sure) { sure = true; e.target.textContent = 'Really delete?'; return; } if (await act('docdrop', { name: d.name })) { S.docs = S.docs.filter(x => x.name !== d.name); openDoc(); } } }, 'Delete')),
+      h('div.text', {}, d.closed ? h('p', {}, 'This kind of file opens in its own app. Use "Show the folder".') : /\.csv$/i.test(d.name) ? sheet(h, d.text) : /\.txt$/i.test(d.name) ? h('pre', {}, d.text) : paper(h, d.text)),
+      h('form.ask', { onsubmit: e => { e.preventDefault(); if (q.value.trim()) act('task', { mateId: who.value, text: `In the shared document "${d.name}": ${q.value.trim()}`, when: { kind: 'now' } }, () => { toast(`${mate(who.value).name} is on it. The document updates here when it is done.`); q.value = ''; }); } }, who, q, h('button.k', {}, 'Ask')));
+  }
+  root.replaceChildren(h('main.set.docs', {}, h('nav.card', {}, h('h2', {}, 'Documents'), S.docs.map(docRow), h('button.k', { onclick: () => { if (ui.dirty && !confirmOnce()) return; ui.doc = { text: '' }; ui.editing = true; draw(); } }, 'New document'), h('div.end', {}, !demo && h('button', { onclick: () => act('docfolder') }, 'Show the folder'), h('button', { onclick: back }, ui.inCall ? 'Back to the call' : 'Close documents'))), main));
 }
 
 /* ---------- team settings ---------- */
@@ -201,13 +228,18 @@ function newMate() {
 function appForm() {
   const s = S.settings, put = x => { Object.assign(s, x); clearTimeout(saveTimer); saveTimer = setTimeout(() => act('settings', x), 450); }, opt = (t, d, c) => h('div.opt', {}, h('div', {}, t, h('small', {}, d)), c), models = [['haiku', 'Fastest'], ['sonnet', 'Balanced'], ['opus', 'Smartest, uses more of your plan']];
   return h('section.card.form.wide', {}, h('h2', {}, 'About you'), h('div', {}, h('label', { htmlFor: 'f-me' }, 'Your first name'), h('input', { id: 'f-me', value: s.me ?? '', oninput: e => put({ me: e.target.value }) })), h('div', {}, h('label', { htmlFor: 'f-about' }, 'What should every teammate know?'), h('textarea', { id: 'f-about', value: s.about ?? '', placeholder: 'For example: what your company does, how you like to work, and how you write to customers.', oninput: e => put({ about: e.target.value }) })),
-    h('h2', { style: { 'margin-top': '8px' } }, 'The call'), opt('Stop when I speak', 'You can interrupt a teammate at any time. Switch it off if speakers and echo cause trouble.', sw(s.bargeIn, 'Stop when I speak', v => put({ bargeIn: v }))), h('div', {}, h('div.lab', {}, 'Hearing'), seg(s.hearing, Object.entries(S.hearing).map(([k, v]) => [k, `${v.label}, ${mb(v.size)}`]), v => put({ hearing: v }), 'Hearing')), h('div', {}, h('div.lab', {}, 'Claude model for talking'), seg(s.voiceModel, models, v => put({ voiceModel: v }), 'Model for talking')),
+    h('h2', { style: { 'margin-top': '8px' } }, 'The call'), opt('Stop when I speak', 'You can interrupt a teammate at any time. Switch it off if speakers and echo cause trouble.', sw(s.bargeIn, 'Stop when I speak', v => put({ bargeIn: v }))), h('div', {}, h('div.lab', {}, 'Hearing'), seg(s.hearing, Object.entries(S.hearing).map(([k, v]) => [k, `${v.label}, ${mb(v.size)}`]), v => put({ hearing: v }), 'Hearing')), opt('Write notes after a call', 'Short notes with what was decided and who does what, saved in your documents.', sw(s.recap, 'Write notes after a call', v => put({ recap: v }))), opt('Tell me when I am in another window', 'A message from your browser when a task is done or needs you.', sw(telling(), 'Tell me when I am in another window', async v => { if (v && await Notification.requestPermission?.() !== 'granted') { toast('Your browser does not allow messages from this page. You can change that next to the address.'); v = false; } localStorage.setItem('tell', v ? '1' : ''); if (!v) draw(); })), h('div', {}, h('div.lab', {}, 'Claude model for talking'), seg(s.voiceModel, models, v => put({ voiceModel: v }), 'Model for talking')),
     h('h2', { style: { 'margin-top': '8px' } }, 'The work'), opt('Check finished work', 'A second Claude looks at every task that changed something. Safer, but uses more of your plan.', sw(s.check, 'Check finished work', v => put({ check: v }))), h('div', {}, h('div.lab', {}, 'Claude model for tasks'), seg(s.workModel, models, v => put({ workModel: v }), 'Model for tasks')),
     h('p.hint', {}, demo ? 'In the demo, nothing leaves your browser.' : `Claude Code: ${S.claude.signedIn ? `signed in${S.claude.how ? ` (${S.claude.how})` : ''}` : 'not signed in'}. Voices: ${S.speech.live ? 'ready' : 'not loaded'}. Your team, tasks and models are saved in the folder .ai-team-call in your home folder.`));
 }
 
 /* ---------- messages from the app ---------- */
-function draw() { ui.page === 'team' ? drawTeam() : drawCall(); }
+const telling = () => 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem('tell') === '1';
+function news(j) {
+  if (!document.hidden || demo || !telling()) return; const m = mate(j.mateId), what = { ok: 'is done', fail: 'could not finish a task', ask: 'needs your okay', question: 'has a question' }[j.state]; if (!m || !what || j.result === 'You stopped this task.') return;
+  const n = new Notification(`${m.name} ${what}`, { body: (j.state === 'ask' ? j.asks[0]?.title ?? '' : j.result || j.text).slice(0, 180), tag: j.id }); n.onclick = () => { window.focus(); n.close(); };
+}
+function draw() { ui.page === 'team' ? drawTeam() : ui.page === 'docs' ? drawDocs() : drawCall(); }
 const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.id !== 'say' || !!$('.new');
 function tell(m) {
   if (m.type === 'state') {
@@ -218,7 +250,9 @@ function tell(m) {
   } else if (m.type === 'team') {
     const keep = ui.page === 'team' && typing(); if (keep) { const now = mate(ui.edit), n = m.team.find(x => x.id === ui.edit); if (now && n) { Object.assign(now, { routines: n.routines }); S.team = m.team.map(x => x.id === ui.edit ? now : x); } else S.team = m.team; } else { S.team = m.team; if (ui.page === 'call' && $('#say') === document.activeElement) { const v = $('#say').value; draw(); $('#say').value = v; $('#say').focus(); } else draw(); } if (ui.page === 'call') drawTasks();
   } else if (m.type === 'job') {
-    const i = S.jobs.findIndex(j => j.id === m.job.id), was = S.jobs[i]?.state; if (i < 0) S.jobs.push(m.job); else S.jobs[i] = m.job; if (m.job.state === 'ok' && was !== 'ok') { seats.get(m.job.mateId)?.char.cheer(); ui.open.add(m.job.id); } drawTasks(); moods();
+    const i = S.jobs.findIndex(j => j.id === m.job.id), was = S.jobs[i]?.state; if (i < 0) S.jobs.push(m.job); else S.jobs[i] = m.job; if (m.job.state === 'ok' && was !== 'ok') { seats.get(m.job.mateId)?.char.cheer(); ui.open.add(m.job.id); } if (was !== m.job.state) news(m.job); drawTasks(); moods();
+  } else if (m.type === 'docs') {
+    S.docs = m.docs; drawTasks(); if (ui.page !== 'docs' || ui.editing) return; const d = S.docs.find(x => x.name === ui.doc?.name); if (!ui.doc || (d && d.at !== ui.doc.at && !ui.doc.closed)) openDoc(d?.name); else if (!typing()) draw();
   } else if (m.type === 'gone') { S.jobs = S.jobs.filter(j => j.id !== m.id); drawTasks(); } else if (m.type === 'loading') { S.speech.loading = m; drawTasks(); }
   else if (m.type === 'think') { ui.doing = ''; focus(m.mate); ui.picked = null; const s = seats.get(m.mate); for (const x of seats.values()) x.thinking = false; if (s) s.thinking = true; clearTimeout(ui.dots); ui.dots = setTimeout(() => s?.thinking && !player.now && bubble('…', 'keep'), 350); moods(); }
   else if (m.type === 'say') { for (const x of seats.values()) x.thinking = false; moods(); player.add(m); }

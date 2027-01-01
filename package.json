@@ -1,6 +1,6 @@
 {
   "name": "ai-team-call",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Hop on a live call with a team of AI teammates you make yourself. They talk, take tasks and ask before they send. Runs on your computer with Claude Code.",
   "type": "module",
   "bin": { "ai-team-call": "bin/ai-team-call.js" },

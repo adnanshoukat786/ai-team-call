@@ -3,6 +3,7 @@
 import { realpathSync, existsSync } from 'node:fs';
 import { resolve, dirname, basename, join, sep } from 'node:path';
 import { homedir } from 'node:os';
+import { at } from './paths.js';
 
 export const appTool = name => 'mcp__' + name.replace(/[^a-zA-Z0-9_-]/g, '_') + '__';
 const RISKY = /^(un)?(send|reply|forward|delete|trash|remove|archive|publish|post|submit|schedule|share|invite|refund|pay|charge|transfer|buy|order|book|execute|run|eval|script|upload|confirm|accept|approve|respond|create|update|write|edit|set|add|move|rename|cancel|close|merge|label|mark|modify|apply|draft)$/i;
@@ -30,7 +31,7 @@ const longAddress = u => { try { const x = new URL(u); return !/^https?:$/.test(
  * `change` marks a step that changes something, so the result gets a second look.
  */
 export function judge(tool, input = {}, mate, home) {
-  const can = mate.can, places = [home, ...can.folders];
+  const can = mate.can, desks = [home, at('shared')], places = [...desks, ...can.folders];      // its own desk and the shared documents
   const go = { do: 'go' }, ask = { do: 'ask', change: true }, no = why => ({ do: 'no', why });
   if (['ToolSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList'].includes(tool)) return go;
 
@@ -42,7 +43,7 @@ export function judge(tool, input = {}, mate, home) {
   if (['Write', 'Edit', 'NotebookEdit'].includes(tool)) {
     const p = String(input.file_path ?? input.notebook_path ?? '');
     if (!p || SECRET.test(p) || SECRET.test(real(p))) return no('Files with passwords and keys stay closed.');
-    if (inside(p, [home]) && !GUARDED.test(real(p).slice(real(home).length))) return { do: 'go', change: true };   // its own desk
+    const desk = desks.find(d => inside(p, [d])); if (desk && !GUARDED.test(real(p).slice(real(desk).length))) return { do: 'go', change: true };
     if (!can.files) return no(`${mate.name} may not change files. You can allow it in the team settings.`);
     if (!inside(p, can.folders) || mate.ask === 'careful' || GUARDED.test(real(p))) return ask;
     return { do: 'go', change: true };
