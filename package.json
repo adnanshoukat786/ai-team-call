@@ -1,0 +1,24 @@
+{
+  "name": "ai-team-call",
+  "version": "1.0.0",
+  "description": "Hop on a live call with a team of AI teammates you make yourself. They talk, take tasks and ask before they send. Runs on your computer with Claude Code.",
+  "type": "module",
+  "bin": { "ai-team-call": "bin/ai-team-call.js" },
+  "scripts": {
+    "start": "node bin/ai-team-call.js",
+    "test": "node --test test/*.test.js",
+    "demo:voices": "node scripts/make-demo-voices.js"
+  },
+  "files": ["bin", "src", "web", "data", "README.md", "LICENSE", "THIRD_PARTY.md"],
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "onnxruntime-node": "^1.20.0",
+    "sherpa-onnx-node": "^2.0.4",
+    "ws": "^8.18.0"
+  },
+  "keywords": ["ai", "voice", "voice-assistant", "agents", "ai-agents", "claude-code", "multi-agent", "local-first", "text-to-speech", "speech-to-text", "automation"],
+  "author": "Adnan Shoukat (https://adnanshoukat.com)",
+  "homepage": "https://github.com/adnanshoukat786/ai-team-call",
+  "repository": { "type": "git", "url": "git+https://github.com/adnanshoukat786/ai-team-call.git" },
+  "license": "MIT"
+}

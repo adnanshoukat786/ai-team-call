@@ -1,0 +1,59 @@
+// The whole server with a stand-in for Claude Code. No network, no models.
+import test, { after } from 'node:test'; import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { fileURLToPath } from 'node:url';
+import http from 'node:http'; import WebSocket from 'ws';
+process.env.AI_TEAM_CALL_HOME = mkdtempSync(join(tmpdir(), 'atc-app-')); process.env.AI_TEAM_CALL_CLAUDE = fileURLToPath(new URL('./fake-claude.mjs', import.meta.url));
+const { start } = await import('../src/server.js');
+const app = await start({ port: 0 }), host = `localhost:${app.port}`, base = `http://${host}`;
+after(() => app.stop());
+const api = async (f, b = {}, h = {}) => { const r = await fetch(`${base}/api/${f}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, ...h }, body: JSON.stringify(b) }); return { code: r.status, ...(await r.json()) }; };
+const seen = [], ws = new WebSocket(`ws://${host}/live`, { origin: base }); ws.on('message', d => { const m = JSON.parse(d); seen.push(m); if (m.type === 'end') setTimeout(() => ws.send('{"type":"played"}'), 5); });
+const until = async (f, what = '') => { for (let i = 0; i < 300; i++) { const x = f(); if (x) return x; await new Promise(r => setTimeout(r, 20)); } assert.fail('waited for ' + (what || f)); };
+const job = re => app.store.jobs.findLast(j => re.test(j.text)), said = () => seen.filter(m => m.type === 'say').map(m => m.text).join(' ');
+await until(() => seen.length);
+
+test('only its own page gets in', async () => {
+  assert.equal((await api('check', {}, { origin: 'https://evil.example' })).code, 403); assert.equal((await api('check', {}, { 'content-type': 'text/plain' })).code, 403); assert.equal((await api('constructor')).code, 404);
+  const bad = new WebSocket(`ws://${host}/live`, { origin: 'https://evil.example' }); assert(await new Promise(r => { bad.on('error', () => r(true)); bad.on('open', () => r(false)); }));
+  assert.equal(await new Promise(r => http.get({ port: app.port, host: '127.0.0.1', headers: { host: 'evil.example' } }, x => r(x.statusCode))), 403);
+  for (const p of ['/..%2fpackage.json', '/%2e%2e/src/server.js', '/%00']) assert.notEqual((await fetch(base + p)).status, 200);
+});
+test('a call: greeting, an answer, a task with a question on the screen', async () => {
+  ws.send('{"type":"join"}'); await until(() => /What can we do for you/.test(said()));
+  ws.send(JSON.stringify({ type: 'text', text: 'Otto, how are you?' })); await until(() => /Otto here. I heard you/.test(said()));
+  ws.send(JSON.stringify({ type: 'text', text: 'Mia, draft something' })); await until(() => job(/^draft a reply/)?.state === 'ok'); assert.equal(job(/^draft/).checked, 'ok');
+  await until(() => /That task is finished/.test(said())); await new Promise(r => setTimeout(r, 100)); assert(!job(/must never run/)); assert(!/DO:/.test(said()));
+});
+test('speaking over a teammate stops the answer', async () => {
+  ws.send(JSON.stringify({ type: 'text', text: 'Mia, a long story please' })); await until(() => /sentence number 3/.test(said())); ws.send(JSON.stringify({ type: 'text', text: 'Mia, stop that' }));
+  const n = seen.length; await until(() => seen.slice(n).some(m => m.type === 'say' && /Mia here/.test(m.text))); assert(!/sentence number 40/.test(said()));
+});
+test('handing over and planning by voice', async () => {
+  ws.send(JSON.stringify({ type: 'text', text: 'Mia, hand over please' })); await until(() => seen.findLast(m => m.type === 'say')?.text === 'Otto here. I heard you.' || /knows that better/.test(said()) && seen.at(-1)?.type === 'end' && seen.at(-1).mate === app.store.team[1].id);
+  ws.send(JSON.stringify({ type: 'text', text: 'June, plan for every weekday' })); await until(() => app.store.team[2].routines.some(r => r.text === 'send me the plan' && r.on && r.next));
+});
+test('nothing is sent without a click, and a click counts once', async () => {
+  const mia = app.store.team[0]; await api('task', { mateId: mia.id, text: 'send the mail' }); await until(() => job(/^send the/)?.state === 'fail'); assert.match(job(/^send the/).result, /did not want/);      // Gmail is not allowed yet
+  await api('save', { mate: { ...mia, can: { ...mia.can, apps: ['claude.ai Gmail'] } } });
+  for (const yes of [false, true]) {
+    await api('task', { mateId: mia.id, text: `send it ${yes}` }); const j = await until(() => job(new RegExp(`send it ${yes}`))?.state === 'ask' && job(new RegExp(`send it ${yes}`)));
+    const ask = j.asks[0]; assert.equal(ask.fields[0][1], 'dana@example.com'); assert.equal((await api('decide', { job: j.id, ask: 'wrong', yes: true })).code, 400);
+    assert.equal((await api('decide', { job: j.id, ask: ask.id, yes })).code, 200); assert.equal((await api('decide', { job: j.id, ask: ask.id, yes: true })).code, 400); await until(() => j.state === (yes ? 'ok' : 'fail'));
+  }
+});
+test('a question is answered and the task goes on', async () => {
+  await api('task', { mateId: app.store.team[1].id, text: 'a question first' }); const j = await until(() => job(/question first/)?.state === 'question' && job(/question first/)); await api('reply', { job: j.id, text: 'Fernhill' }); await until(() => j.state === 'ok'); assert.match(j.result, /Fernhill/);
+});
+test('at most four tasks at once, and they can be stopped', async () => {
+  for (let i = 0; i < 6; i++) await api('task', { mateId: app.store.team[0].id, text: `slow ${i}` }); const s = app.store.jobs.filter(j => /^slow/.test(j.text)); assert.equal(s.filter(j => j.state === 'work').length, 4); for (const j of [...s].reverse()) await api('stop', { job: j.id }); assert(s.every(j => j.state === 'fail'));
+});
+test('team settings', async () => {
+  const z = await api('invent', { wish: 'someone who plans my trips' }); assert.equal(z.name, 'Zoe'); assert.deepEqual([z.can.web, z.can.files, z.can.apps], [true, false, []]);
+  const s = await api('save', { mate: z }); assert.equal(app.store.team.length, 5); const file = await api('export', { id: s.id }); const i = await api('import', { file }); assert.equal(i.name, 'Zoe'); assert.equal(i.routines[0].on, false); await api('remove', { id: i.id }); assert.equal(app.store.team.length, 5);
+  assert.equal((await api('save', { mate: { ...s, can: { folders: ['/'] } } })).code, 400); assert.deepEqual(await api('apps').then(a => [a[0], a[1]]), [{ name: 'claude.ai Gmail', ok: true }, { name: 'old', ok: false }]);
+  await api('settings', { me: 'Sam', voiceModel: 'x' }); const f = JSON.parse(readFileSync(join(process.env.AI_TEAM_CALL_HOME, 'settings.json'))); assert.equal(f.me, 'Sam'); assert.equal(f.voiceModel, 'sonnet');
+});
+test('tasks from the time the app was closed are offered, not started', async () => {
+  const { Clock } = await import('../src/schedule.js'), now = Date.now(), r = (id, next) => ({ id, text: id, on: true, next, when: { kind: 'daily', time: '09:00' } }), run = [], missed = [];
+  const c = new Clock({ team: [{ routines: [r('old', now - 3600e3), r('now', now - 1000), r('later', now + 1e6)] }], saveTeam() {} }, { run: (m, r) => run.push(r.id), missed: (m, r) => missed.push(r.id) }); c.tick(true); assert.deepEqual([run, missed], [['now'], ['old']]);
+});
