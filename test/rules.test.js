@@ -21,6 +21,8 @@ test('commands, web and browser', () => {
 test('apps: looking is free, everything else asks', () => {
   for (const t of ['search_threads', 'get_message', 'list_labels']) is('go', 'mcp__claude_ai_Gmail__' + t, {});
   for (const t of ['send_message', 'create_draft', 'delete_draft', 'trash_message', 'forward', 'get_and_delete', 'readAndDelete', 'mystery']) is('ask', 'mcp__claude_ai_Gmail__' + t, {});
+  for (const t of ['execute-read', 'multi-execute-read', 'guide', 'graphql_schema', 'store_info', 'suggest_time', 'get_draft']) is('go', 'mcp__claude_ai_Gmail__' + t, {});
+  for (const t of ['execute-write', 'execute-destructive', 'multi-execute-write', 'update_guide', 'graphql_mutation', 'update_draft', 'execute-read-write']) is('ask', 'mcp__claude_ai_Gmail__' + t, {});
   is('no', 'mcp__claude_ai_Slack__read_channel', {}); is('no', 'mcp__claude_ai_Gmail2__get_message', {});
   assert.deepEqual(explain('mcp__claude_ai_Gmail__send_message', { to: 'a@b.c', cc: '' }), { title: 'Send message in Gmail?', fields: [['to', 'a@b.c']] });
 });

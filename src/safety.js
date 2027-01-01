@@ -7,6 +7,8 @@ import { homedir } from 'node:os';
 export const appTool = name => 'mcp__' + name.replace(/[^a-zA-Z0-9_-]/g, '_') + '__';
 const RISKY = /^(un)?(send|reply|forward|delete|trash|remove|archive|publish|post|submit|schedule|share|invite|refund|pay|charge|transfer|buy|order|book|execute|run|eval|script|upload|confirm|accept|approve|respond|create|update|write|edit|set|add|move|rename|cancel|close|merge|label|mark|modify|apply|draft)$/i;
 const LOOKS = /^(get|list|search|read|find|query|fetch|view|lookup|describe|status|stats|check|preview)$/i;
+// Tools that only read, although their name does not say so or sounds risky. Whole names only, so nothing else slips through.
+const READS = new Set(['execute-read', 'multi-execute-read', 'guide', 'graphql_schema', 'store_info', 'suggest_time', 'get_draft']);
 const parts = t => t.replace(/([a-z\d])([A-Z])/g, '$1_$2').split(/[_\W]+/);
 const SECRET = /(^|[\\/])(\.env[^\\/]*|\.ssh|\.aws|\.gnupg|\.netrc|\.npmrc|credentials?|secrets?|id_[rd]sa[^\\/]*|[^\\/]*\.(pem|key|p12|keychain[^\\/]*))([\\/]|$)/i;
 const GUARDED = /(^|[\\/])(\.(git|claude|config|vscode|zsh\w*|bash\w*|profile|mcp\.json|ai-team-call)|LaunchAgents|CLAUDE\.md)([\\/]|$)/i;
@@ -63,7 +65,7 @@ export function judge(tool, input = {}, mate, home) {
     const app = can.apps.find(a => tool.startsWith(appTool(a)));
     if (!app) return no(`${mate.name} may not use this app. You can allow it in the team settings.`);
     const t = tool.slice(appTool(app).length);
-    return parts(t).some(x => LOOKS.test(x)) && !parts(t).some(x => RISKY.test(x)) ? go : ask;
+    return READS.has(t) || parts(t).some(x => LOOKS.test(x)) && !parts(t).some(x => RISKY.test(x)) ? go : ask;
   }
   return no('This tool is not part of AI Team Call.');
 }
