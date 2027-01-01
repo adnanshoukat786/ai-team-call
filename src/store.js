@@ -49,18 +49,20 @@ export function importMate(m) {
 /** What is shared: never folders, apps, notes or other private things. */
 export const exportMate = ({ name, role, job, voice, look, routines }) => ({ format: 'ai-team-call/teammate@1', name, role, job, voice, look, routines: routines.map(({ text, when }) => ({ text, when })) });
 
-const DEFAULTS = { me: '', about: '', hearing: 'parakeet', check: true, bargeIn: true, voiceModel: 'sonnet', workModel: 'opus', onboarded: false };
+const DEFAULTS = { me: '', about: '', hearing: 'parakeet', check: true, bargeIn: true, appsAsked: false, voiceModel: 'sonnet', workModel: 'opus', onboarded: false };
 export class Store {
   constructor() {
     this.settings = { ...DEFAULTS, ...read('settings.json', {}) };
     this.team = read('team.json', null);
     if (!this.team) { this.team = TEMPLATES.slice(0, 4).map(t => cleanMate(t)); this.saveTeam(); }   // keep the ids, saved tasks point to them
     this.jobs = read('tasks.json', []);
+    this.talk = read('talk.json', []).slice(-60);
     for (const j of this.jobs) {                                                  // cut off work never starts again by itself
       j.asks = [];
       if (['wait', 'work', 'ask', 'question'].includes(j.state)) Object.assign(j, { state: 'fail', result: 'Stopped when the app was closed. It may be partly done.' });
     }
   }
+  saveTalk() { clearTimeout(this.later); this.later = setTimeout(() => write('talk.json', this.talk.slice(-60)), 400); }
   saveTeam() { write('team.json', this.team); }
   saveJobs() { this.jobs = this.jobs.slice(-300); write('tasks.json', this.jobs); }
   setSettings(s) {
@@ -68,7 +70,7 @@ export class Store {
     if ('me' in s) n.me = text(s.me, 40); if ('about' in s) n.about = text(s.about, 4000);
     n.hearing = one(s.hearing, ['parakeet', 'moonshine'], n.hearing);
     for (const k of ['voiceModel', 'workModel']) n[k] = one(s[k], ['haiku', 'sonnet', 'opus'], n[k]);
-    for (const k of ['check', 'bargeIn', 'onboarded']) if (typeof s[k] === 'boolean') n[k] = s[k];
+    for (const k of ['check', 'bargeIn', 'onboarded', 'appsAsked']) if (typeof s[k] === 'boolean') n[k] = s[k];
     write('settings.json', n);
   }
   mate(id) { return this.team.find(m => m.id === id); }

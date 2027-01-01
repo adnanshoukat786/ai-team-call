@@ -26,8 +26,8 @@ export class Chunks {
         if (end < 14 && m[0] !== '\n' && !this.first) continue;
         cut = end; break;
       }
-      // The very first words may start at a comma, so the answer begins sooner.
-      if (!cut && this.first) { const m = /^.{18,}?[,;:](?=\s)/s.exec(this.buf); if (m) cut = m[0].length; }
+      // If the first sentence is long, it may start at a comma, so the answer begins sooner.
+      if (!cut && this.first && this.buf.length > 90) { const m = /^.{34,}?[,;:](?=\s)/s.exec(this.buf); if (m) cut = m[0].length; }
       if (!cut && this.buf.length > 260) cut = this.buf.lastIndexOf(' ', 240);
       if (cut <= 0) { if (!last) return; cut = this.buf.length; }
       this.out(this.buf.slice(0, cut)); this.buf = this.buf.slice(cut);

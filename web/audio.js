@@ -27,17 +27,19 @@ export class Player {
     } else { const t0 = performance.now(), s = Math.max(1.3, clip.text.split(' ').length * .34); clip.mouth = () => babble((performance.now() - t0) / 1000); setTimeout(over, s * 1000); }
     this.on.start(clip);
   }
-  hush() { this.queue = []; this.ended = null; this.run++; const c = this.now; this.now = null; if (c) { try { c.src?.stop(); } catch { /* not started yet */ } this.on.stop(c); } }
+  /** Stops in the middle of a word and can go on from there. */
+  hold(on) { if (!ctx) return; on ? ctx.suspend() : ctx.resume(); if (!on) this.duck(false); }
+  hush() { this.hold(false); this.queue = []; this.ended = null; this.run++; const c = this.now; this.now = null; if (c) { try { c.src?.stop(); } catch { /* not started yet */ } this.on.stop(c); } }
 }
 export class Mic {
   on = false;
   constructor(send, level) { this.send = send; this.level = level; }
   async start() {
     this.stream ??= await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    const c = sound();
+    const c = this.ctx ??= new AudioContext(); await c.resume();
     if (!this.node) { await c.audioWorklet.addModule('mic-worklet.js'); this.node = new AudioWorkletNode(c, 'mic', { numberOfOutputs: 0 }); this.src = c.createMediaStreamSource(this.stream); this.src.connect(this.node); this.node.port.onmessage = ({ data }) => { if (this.on) { this.send(data.pcm); this.level(data.loud); } }; }
     this.on = true;
   }
   mute() { this.on = false; this.level(0); }
-  stop() { this.mute(); this.src?.disconnect(); this.stream?.getTracks().forEach(t => t.stop()); this.stream = this.node = null; }
+  stop() { this.mute(); this.src?.disconnect(); this.stream?.getTracks().forEach(t => t.stop()); this.ctx?.close(); this.ctx = this.stream = this.node = null; }
 }

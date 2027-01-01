@@ -9,7 +9,7 @@ const model = kind === 'moonshine'
   ? { moonshine: { preprocessor: f('preprocess.onnx'), encoder: f('encode.int8.onnx'), uncachedDecoder: f('uncached_decode.int8.onnx'), cachedDecoder: f('cached_decode.int8.onnx') } }
   : { transducer: { encoder: f('encoder.int8.onnx'), decoder: f('decoder.int8.onnx'), joiner: f('joiner.int8.onnx') }, modelType: 'nemo_transducer' };
 const ears = new sherpa.OfflineRecognizer({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: { ...model, tokens: f('tokens.txt'), numThreads: threads, debug: 0 } });
-const vad = new sherpa.Vad({ sileroVad: { model: vadFile, threshold: .5, minSpeechDuration: .2, minSilenceDuration: .55, maxSpeechDuration: 40, windowSize: 512 }, sampleRate: 16000, numThreads: 1, debug: 0 }, 60);
+const vad = new sherpa.Vad({ sileroVad: { model: vadFile, threshold: .5, minSpeechDuration: .2, minSilenceDuration: .5, maxSpeechDuration: 40, windowSize: 512 }, sampleRate: 16000, numThreads: 1, debug: 0 }, 60);
 
 let rest = new Float32Array(0), speaking = false;
 parentPort.on('message', m => {

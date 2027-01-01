@@ -35,7 +35,7 @@ function wav(a) {
   for (let i = 0; i < a.length; i++) b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, a[i])) * 32767), 44 + i * 2);
   return b;
 }
-async function make({ text, voice, speed = 1.05 }) {
+async function make({ text, voice, speed = 1 }) {
   const sounds = [...phonemes(text, voice[0] === 'b' ? 'gb' : 'us')].filter(c => c in ids).slice(0, 508), n = sounds.length;
   if (!n) return null;
   const style = voices[voice] ?? voices.af_heart;
@@ -48,7 +48,9 @@ async function make({ text, voice, speed = 1.05 }) {
   let from = 0; while (from < a.length && Math.abs(a[from]) < .012) from++;       // no silence before the first word
   from = Math.max(0, from - RATE * .03 | 0);
   let to = a.length; while (to > from && Math.abs(a[to - 1]) < .008) to--;
-  to = Math.min(a.length, to + RATE * .12 | 0);
+  to = Math.min(a.length, to + RATE * .2 | 0);
+  let top = 0, sum = 0; for (let i = from; i < to; i++) { top = Math.max(top, Math.abs(a[i])); sum += a[i] * a[i]; }                 // all voices equally loud
+  const g = Math.min(.95 / (top || 1), .14 / (Math.sqrt(sum / (to - from)) || 1), 4); for (let i = from; i < to; i++) a[i] *= g;
   return { wav: wav(a.subarray(from, to)), lips: lips([['', d[0] * HOP / RATE], ...sounds.map((s, i) => [s, d[i + 1] * HOP / RATE])], from / RATE), seconds: (to - from) / RATE };
 }
 let chain = Promise.resolve();

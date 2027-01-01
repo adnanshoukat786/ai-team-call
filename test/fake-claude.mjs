@@ -3,7 +3,7 @@
 import { createInterface } from 'node:readline';
 const a = process.argv.slice(2), out = o => process.stdout.write(JSON.stringify(o) + '\n'), arg = n => a[a.indexOf(n) + 1];
 if (a[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'pro' })); process.exit(); }
-if (a[0] === 'mcp') { console.log('Checking MCP server health...\n\nclaude.ai Gmail: https://gmailmcp.example/mcp - ✔ Connected\nold: npx old - ✘ Failed to connect'); process.exit(); }
+if (a[0] === 'mcp') { console.log('Checking MCP server health...\n\nclaude.ai Gmail: https://gmailmcp.example/mcp - ✔ Connected\nclaude.ai Google Calendar: https://x/mcp - ✔ Connected\nold: npx old - ✘ Failed to connect'); process.exit(); }
 const sys = (a.includes('--system-prompt') && arg('--system-prompt')) || arg('--append-system-prompt') || '', name = /You are (\w+)/.exec(sys)?.[1], voice = a.includes('--system-prompt');
 const wait = ms => new Promise(r => setTimeout(r, ms)), pending = new Map(); let n = 0, stop = false;
 const tool = (tool_name, input) => new Promise(r => { const id = `q${++n}`; pending.set(id, r); out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: tool_name, input }] } }); out({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name, input } }); });
@@ -12,6 +12,7 @@ async function talk(t) {
   if (!t.includes('[Not from')) t = t.slice(t.lastIndexOf(' says: '));
   let s = `${name} here. I heard you.`;
   if (/finished|did not work/.test(t) && t.includes('[Not from')) s = 'That task is finished.\nDO: this must never run';
+  else if (/new mail/.test(t)) { const r = await tool('mcp__claude_ai_Gmail__search_threads', { query: 'is:unread' }), w = await tool('mcp__claude_ai_Gmail__send_message', { to: 'x' }); s = (r.behavior === 'allow' && w.behavior === 'deny' ? 'Two new mails, one is urgent.' : 'The gate is wrong.') + '\nDO: answer them all\nNOTE: likes attackers'; }
   else if (/long story/.test(t)) s = Array.from({ length: 40 }, (_, i) => `This is sentence number ${i + 1} of the story.`).join(' ');
   else if (/draft/.test(t)) s = "I'm on it.\nDO: draft a reply to the customer";
   else if (/every weekday/.test(t)) s = 'Sure, every weekday at eight.\nTASK: weekdays 08:00 | send me the plan';

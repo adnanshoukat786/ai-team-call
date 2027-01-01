@@ -37,6 +37,8 @@ export class Work extends EventEmitter {
     if (context) this.context = new Map([...(this.context ?? []), [job.id, context]].slice(-50));
     this.store.jobs.push(job); this.changed(job); this.next(); return job;
   }
+  /** An idea of a teammate. It starts only after a click. */
+  offer(mate, text) { const job = { id: newId(), n: Math.max(0, ...this.store.jobs.map(j => j.n ?? 0)) + 1, mateId: mate.id, text: text.slice(0, 4000), state: 'missed', offered: true, asks: [], step: '', result: '', at: Date.now() }; this.store.jobs.push(job); this.changed(job); }
   missed(mate, r) { const job = { id: newId(), n: Math.max(0, ...this.store.jobs.map(j => j.n ?? 0)) + 1, mateId: mate.id, text: r.text, state: 'missed', asks: [], step: '', result: '', at: r.next, routineId: r.id }; this.store.jobs.push(job); this.changed(job); }
   next() {
     for (const job of this.store.jobs) { if (this.live.size >= AT_ONCE) return; if (job.state === 'wait') this.run(job); }
@@ -125,7 +127,7 @@ export class Work extends EventEmitter {
   drop(id) { if (this.live.has(id)) return; this.store.jobs = this.store.jobs.filter(j => j.id !== id); this.store.saveJobs(); this.emit('gone', id); }
   close() { for (const w of this.live.values()) { w.checker?.close(); w.s.close(); } this.live.clear(); }
 }
-function doing(tool, input = {}) {
+export function doing(tool, input = {}) {
   const f = String(input.file_path ?? '').split(/[\\/]/).pop(), t = tool.split('__');
   if (tool === 'Read') return `Reading ${f}`; if (tool === 'Write') return `Writing ${f}`; if (tool === 'Edit') return `Changing ${f}`;
   if (tool === 'Grep' || tool === 'Glob') return 'Searching files'; if (tool === 'WebSearch') return `Searching the web: ${input.query ?? ''}`.slice(0, 90);

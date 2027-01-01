@@ -118,7 +118,7 @@ export async function start({ port = 4321 } = {}) {
       if (m.type === 'hi') call.hi(m.mate);
       if (m.type === 'hush') call.hush();
       if (m.type === 'played') call.played();
-      if (m.type === 'mute') speech.deafen();
+      if (m.type === 'mute') { speech.deafen(); call.mouthMoves(false); }
     });
   });
 

@@ -23,4 +23,8 @@ export function echo(heard, spoken) {
   const h = words(heard), s = new Set(words(spoken)); if (!h.length) return true;
   return h.filter(x => s.has(x)).length / h.length >= (h.length < 4 ? 1 : .7);
 }
+/** Takes our own words from the start of what was heard, when the person spoke right after or over them. */
+export function unecho(heard, spoken) {
+  const parts = heard.match(/[^.!?]+[.!?]*\s*/g) ?? []; while (parts.length > 1 && words(parts[0]).length > 2 && echo(parts[0], spoken)) parts.shift(); return parts.join('').trim();
+}
 export const noise = t => /^\W*((uh+|um+|hm+|mm+|mhm|ah+|oh|er+|huh|mm-hmm|uh-huh)\W*)*$/i.test(t);

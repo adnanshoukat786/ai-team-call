@@ -26,8 +26,8 @@ const act = async (name, body, done) => { try { const r = await net.api(name, bo
 /* ---------- the call ---------- */
 const seats = new Map(); let speaking = null, cap, heardCap;
 const player = new Player({
-  start(c) { const s = seats.get(c.mate); speaking = c.mate; if (s) s.char.talk = c.mouth; bubble(c.text); },
-  stop(c) { const s = seats.get(c.mate); if (s) s.char.talk = null; },
+  start(c) { if (c.i) ui.doing = ''; const s = seats.get(c.mate); speaking = c.mate; if (s) s.char.talk = c.mouth; bubble(c.text); },
+  stop(c) { const s = seats.get(c.mate); if (s) s.char.talk = null; if (ui.doing && !player.queue.length) bubble('…', 'keep'); },
   done(turn) { speaking = null; net.send({ type: 'played', turn }); setTimeout(() => { if (!speaking && !player.now) bubble(''); }, 2600); },
 });
 const mic = new Mic(b => net.pcm(b), l => $('.mic')?.style.setProperty('--loud', ui.micOn ? Math.min(1, l * 2.2) : 0));
@@ -43,7 +43,7 @@ function focus(id) {
 }
 function bubble(text, kind = '') {
   cap?.remove(); cap = null; if (kind !== 'keep') { heardCap?.remove(); heardCap = null; } if (!text) return;
-  cap = text === '…' ? h('div.cap.dots', {}, h('i'), h('i'), h('i')) : h('div.cap', {}, text); seats.get(ui.main)?.el.append(cap);
+  cap = text === '…' ? h('div.cap.dots', {}, h('i'), h('i'), h('i'), ui.doing ? h('span', {}, ui.doing) : '') : h('div.cap', {}, text); seats.get(ui.main)?.el.append(cap);
 }
 const hintText = () => ui.inCall ? (ui.micOn ? `Talk, or type to ${mate(ui.main)?.name ?? 'your team'}` : `Type to ${mate(ui.main)?.name ?? 'your team'}`) : 'Start the call to talk or type';
 function moods() {
@@ -82,8 +82,9 @@ const route = t => S.team.some(m => new RegExp(`(^|\\P{L})${m.name.replace(/[^\p
 const canCall = () => !ui.offline && (demo || S.claude.signedIn);
 async function join(first) {
   if (!canCall()) return toast('Sign in to Claude Code first. The steps are next to the tasks.');
-  sound(); ui.inCall = true; ui.since = Date.now(); ui.fresh = true; if (typeof first === 'string' && mate(first)) ui.main = first; net.send({ type: 'join', mate: ui.main }); draw();
-  if (!demo && S.speech.live) toggleMic();
+  sound(); ui.inCall = true; ui.since = Date.now(); ui.fresh = true; if (typeof first === 'string' && mate(first)) ui.main = first; draw();
+  if (!demo && S.speech.live) await Promise.race([toggleMic(), new Promise(r => setTimeout(r, 1800))]);      // the microphone first, then nothing of the greeting gets lost
+  if (ui.inCall) net.send({ type: 'join', mate: ui.main });
 }
 async function toggleMic() {
   if (ui.micOn) { mic.mute(); ui.micOn = false; net.send({ type: 'mute' }); return draw(); }
@@ -98,12 +99,12 @@ function drawTasks() {
   const box = $('#tasks'); if (!box) return; if (box.contains(document.activeElement) && /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)) { ui.later = true; return; } const top = box.scrollTop;
   const by = (...s) => S.jobs.filter(j => s.includes(j.state)).sort((a, b) => (b.ended ?? b.at) - (a.ended ?? a.at)), name = j => mate(j.mateId)?.name ?? 'Former teammate';
   const plan = S.team.flatMap(m => m.routines.filter(r => r.on && r.next).map(r => ({ m, r }))).sort((a, b) => a.r.next - b.r.next), ended = by('ok', 'fail').slice(0, 30), setup = !demo && needs(), any = S.jobs.length || plan.length;
-  box.replaceChildren(...(setup.length ? [h('h2', {}, S.settings.onboarded ? 'One thing is missing' : 'Before your first call'), ...setup] : []),
+  box.replaceChildren(...(setup.length ? [h('h2', {}, S.settings.onboarded ? 'For a better team' : 'Before your first call'), ...setup] : []),
     h('header', {}, h('h2', {}, 'Tasks'), !ui.adding && h('button', { onclick: () => { ui.adding = true; drawTasks(); } }, 'New task')),
     ui.adding ? taskForm({ pick: true, done: () => { ui.adding = false; document.activeElement?.blur(); drawTasks(); } }) : '',
     ...by('ask').flatMap(j => j.asks.map(a => h('div.t.q', {}, h('small', {}, `${name(j)} asks first`), h('h3', {}, a.title), a.fields.length ? h('dl', { tabIndex: 0 }, a.fields.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])) : '', h('div.acts', {}, h('button', { onclick: () => act('decide', { job: j.id, ask: a.id, yes: true }) }, a.yes ?? 'Yes, do it'), h('button.no', { onclick: () => act('decide', { job: j.id, ask: a.id, yes: false }) }, a.no ?? 'No'))))),
     ...by('question').map(j => { const t = h('textarea', { placeholder: 'Your answer', 'aria-label': 'Your answer' }); return h('div.t.q', {}, h('small', {}, `${name(j)} has a question`), h('h3', {}, j.result), t, h('div.acts', {}, h('button', { onclick: () => t.value.trim() && act('reply', { job: j.id, text: t.value }) }, 'Answer'), h('button.no', { onclick: () => act('stop', { job: j.id }) }, 'Stop task'))); }),
-    ...by('missed').map(j => h('div.t', {}, h('small', {}, `${name(j)}, missed ${day(j.at)} at ${clock(j.at)}`), h('h3', {}, j.text), h('div.acts', {}, h('button', { onclick: () => act('again', { job: j.id }) }, 'Do it now'), h('button', { onclick: () => act('drop', { job: j.id }) }, 'Skip')))),
+    ...by('missed').map(j => h('div.t', {}, h('small', {}, j.offered ? `${name(j)} suggests` : `${name(j)}, missed ${day(j.at)} at ${clock(j.at)}`), h('h3', {}, j.text), h('div.acts', {}, h('button', { onclick: () => act('again', { job: j.id }) }, 'Do it now'), h('button', { onclick: () => act('drop', { job: j.id }) }, 'Skip')))),
     ...by('work', 'wait').map(j => h('div.t', { style: { '--dot': mate(j.mateId)?.look.color ?? '#1c1a24' } }, h('small', {}, j.state === 'wait' ? `${name(j)}, next in line` : `${name(j)}: ${j.step || 'Working'}`), h('h3', {}, j.text), j.state === 'work' && h('div.run', {}, h('i')), h('div.acts', {}, h('button', { onclick: () => act('stop', { job: j.id }) }, 'Stop')))),
     ...plan.slice(0, 5).map(({ m, r }) => h('div.t', {}, h('small', {}, `${m.name}, ${day(r.next)} at ${clock(r.next)}`), h('h3', {}, r.text))),
     ...ended.map(j => h('details.t', { class: j.state === 'fail' ? 'bad' : '', open: ui.open.has(j.id), ontoggle: e => e.target.open ? ui.open.add(j.id) : ui.open.delete(j.id) }, h('summary', {}, h('small', {}, `${name(j)}, ${j.state === 'ok' ? 'done' : 'not done'} ${day(j.ended ?? j.at)} at ${clock(j.ended ?? j.at)}${j.checked === 'ok' ? ', checked' : j.checked === 'open' ? ', check unclear' : ''}`), h('h3', {}, j.text)), h('div.out', {}, j.result), h('div.acts', {}, h('button', { onclick: () => act('again', { job: j.id }) }, 'Do it again'), h('button', { onclick: () => act('drop', { job: j.id }) }, 'Remove')))),
@@ -111,6 +112,7 @@ function drawTasks() {
   box.scrollTop = top;
 }
 addEventListener('focusout', () => setTimeout(() => { if (ui.later) { ui.later = false; drawTasks(); } }));
+const FITS = [[/custom|client|support|sales|mail/i, /mail|outlook|slack|intercom|zendesk|hubspot|shopify|upwork|whatsapp/i], [/money|financ|invoice|account|buch/i, /stripe|quickbooks|xero|lexware|sevdesk|paypal|shopify|fortnox|gmail/i], [/plan|assist|office|organi/i, /calendar|gmail|notion|todoist|linear|asana|drive|docs/i], [/web|site|seo|shop/i, /hosting|wordpress|bakery|shopify|vercel|cloudflare|netlify|search console|analytics/i], [/research|writ/i, /notion|drive|docs/i]];
 /** What is still missing before a call makes sense. */
 function needs() {
   const out = [], s = S.speech, c = S.claude;
@@ -118,6 +120,13 @@ function needs() {
   if (!c.checking && !c.installed) out.push(h('div.step', {}, h('h3', {}, 'Install Claude Code'), h('p', {}, 'Your team thinks and works with Claude Code, which runs on your computer. Paste this into the terminal, then type claude and sign in.'), h('code', {}, navigator.platform.startsWith('Win') ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'), h('button.k', { onclick: () => act('check') }, 'Check again')));
   else if (!c.checking && !c.signedIn) out.push(h('div.step', {}, h('h3', {}, 'Sign in to Claude Code'), h('p', {}, 'Type this in the terminal and follow the steps. AI Team Call never sees your password.'), h('code', {}, 'claude auth login'), h('button.k', { onclick: () => act('check') }, 'Check again')));
   if (!S.settings.onboarded) { const i = h('input', { value: S.settings.me ?? '', placeholder: 'Your first name', 'aria-label': 'Your first name', oninput: () => { S.settings.me = i.value; clearTimeout(ui.nameTimer); ui.nameTimer = setTimeout(() => act('settings', { me: i.value }), 900); } }); out.push(h('div.step', {}, h('h3', {}, 'What should your team call you?'), i)); }
+  const fit = S.apps && !S.settings.appsAsked && !S.team.some(m => m.can.apps.length) ? S.team.map(m => [m, S.apps.filter(a => a.ok && (FITS.find(([r]) => r.test(m.role))?.[1].test(a.name))).slice(0, 4)]).filter(([, a]) => a.length) : [];
+  if (c.signedIn && !S.apps && !ui.appsAsked && !S.settings.appsAsked) { ui.appsAsked = true; act('apps', {}, r => { S.apps = Array.isArray(r) ? r : []; drawTasks(); }); }
+  if (fit.length) {
+    const on = new Set(fit.flatMap(([m, a]) => a.map(x => m.id + '|' + x.name)));
+    out.push(h('div.step', {}, h('h3', {}, 'Let your team look things up'), h('p', {}, 'Then they really know what is going on. They only look by themselves. Before they send or change anything, they ask you.'), fit.map(([m, a]) => h('div', {}, h('b', {}, m.name), h('div.ch', { style: { '--on': m.look.color, '--onink': ink(m.look.color), 'margin-top': '5px' } }, a.map(x => h('button.y', { style: { background: '' }, 'aria-pressed': true, onclick: e => { const k = m.id + '|' + x.name, yes = !on.has(k); yes ? on.add(k) : on.delete(k); e.currentTarget.classList.toggle('y', yes); e.currentTarget.setAttribute('aria-pressed', yes); } }, x.name.replace(/^claude\.ai /, '')))))),
+      h('div.ch', {}, h('button.k', { onclick: async e => { e.currentTarget.disabled = true; for (const [m, a] of fit) { const apps = a.map(x => x.name).filter(n => on.has(m.id + '|' + n)); if (apps.length) await act('save', { mate: { id: m.id, can: { ...m.can, apps } } }); } act('settings', { appsAsked: true }); } }, 'Allow'), h('button', { style: { background: '#fff' }, onclick: () => act('settings', { appsAsked: true }) }, 'Not now'))));
+  }
   if (s.problem) out.push(h('div.step', {}, h('h3', {}, 'The voices are not ready'), h('p', {}, s.problem), h('button.k', { onclick: () => act('load') }, 'Try again')));
   else if (s.loading) out.push(h('div.step', {}, h('h3', {}, s.loading.text ?? `Loading the voices, ${mb(s.loading.done)} of ${mb(s.loading.total)}`), h('progress', s.loading.text ? {} : { max: s.loading.total, value: s.loading.done }), h('p', {}, 'You can already start the call and type.')));
   else if (!s.live && s.toLoad) { const pick = h('select', { 'aria-label': 'Hearing', onchange: () => act('settings', { hearing: pick.value }) }, Object.entries(S.hearing).map(([k, v]) => h('option', { value: k, selected: k === S.settings.hearing }, `${v.label} hearing, ${mb(v.size)}`))); out.push(h('div.step', {}, h('h3', {}, 'Load the voices'), h('p', {}, 'Hearing and speaking run on your computer, so your voice never leaves it. This is one download.'), pick, h('button.k', { onclick: () => act('load') }, `Download ${mb(s.toLoad)}`), h('small', {}, 'You can also start without it and type.'))); }
@@ -194,7 +203,7 @@ function draw() { ui.page === 'team' ? drawTeam() : drawCall(); }
 const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.id !== 'say' || !!$('.new');
 function tell(m) {
   if (m.type === 'state') {
-    const first = !S.team.length, was = S.speech.live; Object.assign(S, m); ui.offline = false; if (!demo && !m.inCall && ui.inCall && Date.now() - ui.since > 3000) leave(); if (first) ui.main = m.team[0].id;
+    const first = !S.team.length, was = S.speech.live; Object.assign(S, m); ui.offline = false; if (!demo && !m.inCall && ui.inCall && Date.now() - ui.since > 6000) leave(); if (first) ui.main = m.team[0].id;
     if (was === false && m.speech.live && ui.inCall) toast('The voices are ready. Switch the microphone on.');
     if (!S.settings.onboarded && S.speech.live && S.claude.signedIn && S.settings.me) act('settings', { onboarded: true });
     const i = $('#say'), t = i?.value, f = document.activeElement === i; if (ui.page === 'call') { if ($('#tasks') && typing()) drawTasks(); else draw(); } else if (!typing()) draw(); if (t && $('#say')) $('#say').value = t; if (f) $('#say')?.focus();
@@ -203,11 +212,13 @@ function tell(m) {
   } else if (m.type === 'job') {
     const i = S.jobs.findIndex(j => j.id === m.job.id), was = S.jobs[i]?.state; if (i < 0) S.jobs.push(m.job); else S.jobs[i] = m.job; if (m.job.state === 'ok' && was !== 'ok') { seats.get(m.job.mateId)?.char.cheer(); ui.open.add(m.job.id); } drawTasks(); moods();
   } else if (m.type === 'gone') { S.jobs = S.jobs.filter(j => j.id !== m.id); drawTasks(); } else if (m.type === 'loading') { S.speech.loading = m; drawTasks(); }
-  else if (m.type === 'think') { focus(m.mate); ui.picked = null; const s = seats.get(m.mate); for (const x of seats.values()) x.thinking = false; if (s) s.thinking = true; clearTimeout(ui.dots); ui.dots = setTimeout(() => s?.thinking && !player.now && bubble('…', 'keep'), 350); moods(); }
+  else if (m.type === 'think') { ui.doing = ''; focus(m.mate); ui.picked = null; const s = seats.get(m.mate); for (const x of seats.values()) x.thinking = false; if (s) s.thinking = true; clearTimeout(ui.dots); ui.dots = setTimeout(() => s?.thinking && !player.now && bubble('…', 'keep'), 350); moods(); }
   else if (m.type === 'say') { for (const x of seats.values()) x.thinking = false; moods(); player.add(m); }
-  else if (m.type === 'end') { const s = seats.get(m.mate); if (s) s.thinking = false; if (cap?.classList.contains('dots')) bubble(''); moods(); player.end(m.turn); }
+  else if (m.type === 'end') { const s = seats.get(m.mate); if (s) s.thinking = false; if (cap?.classList.contains('dots')) bubble(''); moods(); ui.doing = ''; player.end(m.turn); }
   else if (m.type === 'hush') { player.hush(); bubble(''); } else if (m.type === 'heard') { heardCap?.remove(); heardCap = h('div.cap.me', {}, m.text); seats.get(ui.main)?.el.append(heardCap); const mine = heardCap; setTimeout(() => mine.remove(), 5000); }
-  else if (m.type === 'speaking') { ui.hearing = m.on; if (m.duck) player.duck(true); else if (!m.on) setTimeout(() => player.duck(false), 900); moods(); }
+  else if (m.type === 'speaking') { ui.hearing = m.on; if (m.duck) player.duck(true); moods(); }
+  else if (m.type === 'hold') player.hold(m.on);
+  else if (m.type === 'doing') { if (m.mate === ui.main) { ui.doing = m.text; if (!player.now) bubble('…', 'keep'); } }
   else if (m.type === 'trouble') toast(m.text); else if (m.type === 'chips') { S.chips = m.chips; chips(); } else if (m.type === 'moved') { leave(); toast('The call moved to another window.'); } else if (m.type === 'offline') { if (!ui.offline) { ui.offline = true; if (ui.inCall) leave(); else if (S.team.length) draw(); } }
 }
 const net = demo ? await (await import('./demo.js')).demo(tell) : live(tell);
