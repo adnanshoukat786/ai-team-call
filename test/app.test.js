@@ -12,6 +12,9 @@ const until = async (f, what = '') => { for (let i = 0; i < 300; i++) { const x 
 const job = re => app.store.jobs.findLast(j => re.test(j.text)), said = () => seen.filter(m => m.type === 'say').map(m => m.text).join(' ');
 await until(() => seen.length);
 
+test('the first team is saved at once, so tasks still find their teammate after a restart', () => {
+  assert.deepEqual(JSON.parse(readFileSync(join(process.env.AI_TEAM_CALL_HOME, 'team.json'), 'utf8')).map(m => m.id), app.store.team.map(m => m.id));
+});
 test('only its own page gets in', async () => {
   assert.equal((await api('check', {}, { origin: 'https://evil.example' })).code, 403); assert.equal((await api('check', {}, { 'content-type': 'text/plain' })).code, 403); assert.equal((await api('constructor')).code, 404);
   const bad = new WebSocket(`ws://${host}/live`, { origin: 'https://evil.example' }); assert(await new Promise(r => { bad.on('error', () => r(true)); bad.on('open', () => r(false)); }));

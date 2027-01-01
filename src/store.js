@@ -53,7 +53,8 @@ const DEFAULTS = { me: '', about: '', hearing: 'parakeet', check: true, bargeIn:
 export class Store {
   constructor() {
     this.settings = { ...DEFAULTS, ...read('settings.json', {}) };
-    this.team = read('team.json', null) ?? TEMPLATES.slice(0, 4).map(t => cleanMate(t));
+    this.team = read('team.json', null);
+    if (!this.team) { this.team = TEMPLATES.slice(0, 4).map(t => cleanMate(t)); this.saveTeam(); }   // keep the ids, saved tasks point to them
     this.jobs = read('tasks.json', []);
     for (const j of this.jobs) {                                                  // cut off work never starts again by itself
       j.asks = [];
