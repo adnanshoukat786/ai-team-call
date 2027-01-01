@@ -65,7 +65,7 @@ function drawCall() {
   root.replaceChildren(h('main.call', { class: demo ? 'demo' : '' }, demo && ribbon(), stage, h('aside.card', { id: 'tasks' }), bar())); drawTasks(); chips(); moods();
   document.querySelectorAll('.go').forEach(x => x.remove()); if (!ui.inCall) seats.get(ui.main).el.append(h('div.go', {}, h('span.b.k', {}, 'Start call'), h('small', {}, canCall() ? 'Then just talk. You can also type.' : 'First finish the steps on the right.')));
 }
-const ribbon = () => h('div.ribbon', {}, h('span', {}, 'This is a demo in your browser with an invented company. The real app runs on your computer and really does the work.'), h('a', { href: 'https://github.com/adnanshoukat786/ai-team-call' }, 'Get it on GitHub'));
+const ribbon = () => h('div.ribbon', {}, h('div', {}, h('h1', {}, 'AI Team Call, a voice call with your own AI agents'), h('p', {}, 'This is a demo with an invented company. The real app is open source, runs on your computer and really does the work.')), h('a', { href: 'https://github.com/adnanshoukat786/ai-team-call' }, 'Get it on GitHub'));
 function bar() {
   const inp = h('input', { id: 'say', placeholder: hintText(), disabled: !ui.inCall, autocomplete: 'off', 'aria-label': 'Message' });
   const go = e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; inp.value = ''; say(t); };

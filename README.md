@@ -2,8 +2,9 @@
 
 # AI Team Call
 
-**Hop on a live call with your own AI team.**<br>
-Create teammates, give them tasks, and talk to them like colleagues. They ask before they send.
+**An open source voice assistant with a whole team of AI agents.**<br>
+Create your AI teammates, give them tasks, and talk to them on a live call like colleagues. They ask before they send.<br>
+Runs on your computer with your own Claude Code.
 
 <img src="docs/demo.gif" alt="A call with four animated AI teammates: Mia answers, asks before sending an email, and a new teammate is created in the settings" width="100%">
 
@@ -88,6 +89,12 @@ Say "save that as a list" and it appears under **Documents**. Read it, edit it, 
 ## Questions
 
 <details>
+<summary><b>What is AI Team Call?</b></summary>
+
+A free, open source app for a voice call with several AI agents at once. Each agent has a name, a job, a voice and a face, uses only the apps you allow (for example Gmail, Google Calendar, Slack or Shopify), and works on tasks in the background. Speech recognition and text to speech run locally, the thinking is done by Claude Code.
+
+</details>
+<details>
 <summary><b>What does it cost?</b></summary>
 
 The app is free. Your team thinks with your own Claude Code, so it uses your Claude plan or your API key (`ANTHROPIC_API_KEY`), with their normal limits. Talking uses Sonnet and tasks use Opus by default. You can choose smaller models and switch the second check off under **Team settings > You and the app**.
@@ -141,13 +148,7 @@ The rules are in one short file, [`src/safety.js`](src/safety.js), with [tests](
 
 ## How it works
 
-```
-your voice ─▶ Silero VAD + Parakeet ─▶ who should answer? ─▶ Claude Code (one per teammate)
-                                                                   │
-your ears  ◀─ Kokoro voice + lip movements ◀─ sentence by sentence ◀┤
-                                                                   ▼
-                                     tasks in the background ─▶ safety gate ─▶ your click
-```
+<img src="docs/how-it-works.png" alt="How AI Team Call works: you talk, your computer turns speech into text, the right AI agent answers through Claude Code, and you hear the reply. Tasks run in the background, pass a safety gate and wait for your click" width="100%">
 
 Plain Node.js and plain JavaScript, three dependencies, no build step. The characters are not videos or pictures. One small WebGL shader draws them live, and their mouths follow the exact length of every sound.
 

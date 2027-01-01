@@ -1,7 +1,7 @@
 {
   "name": "ai-team-call",
   "version": "1.1.0",
-  "description": "Hop on a live call with a team of AI teammates you make yourself. They talk, take tasks and ask before they send. Runs on your computer with Claude Code.",
+  "description": "Open source voice assistant with a team of AI agents. Talk to them on a live call, give them tasks, and they ask before they send. Runs on your computer with Claude Code.",
   "type": "module",
   "bin": { "ai-team-call": "bin/ai-team-call.js" },
   "scripts": {
@@ -16,7 +16,7 @@
     "sherpa-onnx-node": "^2.0.4",
     "ws": "^8.18.0"
   },
-  "keywords": ["ai", "voice", "voice-assistant", "agents", "ai-agents", "claude-code", "multi-agent", "local-first", "text-to-speech", "speech-to-text", "automation"],
+  "keywords": ["ai-agents", "voice-assistant", "ai-assistant", "claude-code", "multi-agent", "ai-team", "text-to-speech", "speech-to-text", "local-first", "automation"],
   "author": "Adnan Shoukat (https://adnanshoukat.com)",
   "homepage": "https://github.com/adnanshoukat786/ai-team-call",
   "repository": { "type": "git", "url": "git+https://github.com/adnanshoukat786/ai-team-call.git" },
