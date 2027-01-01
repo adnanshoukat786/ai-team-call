@@ -5,10 +5,10 @@ import { judge, explain } from './safety.js';
 import { newId } from './store.js';
 import { folder } from './paths.js';
 import { shared } from './docs.js';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, sep } from 'node:path';
 import { real } from './safety.js';
 
-const AT_ONCE = 4, ROUNDS = 2;
+const AT_ONCE = 4, ROUNDS = 2, CHANGED = 'Nothing new to report. A document was changed or a step you approved was done.';
 export const person = s => s.settings.me || 'the person you work for';
 
 function brief(mate, store) {
@@ -53,7 +53,7 @@ export class Work extends EventEmitter {
     if (!mate) { Object.assign(job, { state: 'fail', result: 'This teammate is no longer in the team.' }); return this.changed(job); }
     const home = folder('desk', mate.id);
     const s = new Session(['--no-session-persistence', '--permission-mode', 'manual', '--permission-prompt-tool', 'stdio', '--tools', tools(mate.can).join(','), ...LOCKED, ...(mate.can.apps.length ? [] : ['--strict-mcp-config']), ...(mate.can.browser ? ['--chrome'] : []), '--model', job.watch ? this.store.settings.voiceModel : this.store.settings.workModel, '--append-system-prompt', brief(mate, this.store)], home);
-    const w = { s, mate, home, docs: new Set(), touched: false, rounds: 0, asks: new Map() };
+    const w = { s, mate, home, docs: new Set(), touched: false, loud: false, rounds: 0, asks: new Map() };
     this.live.set(job.id, w); Object.assign(job, { state: 'work', step: 'Getting started', result: '', started: Date.now() }); this.changed(job);
     s.on('line', d => this.line(job, w, d));
     s.on('end', () => { if (this.live.get(job.id) === w) this.finish(job, 'fail', s.err ? `It stopped with an error: ${s.err.trim().slice(-400)}` : 'It stopped before it was finished.'); });
@@ -69,8 +69,9 @@ export class Work extends EventEmitter {
     if (d.type !== 'result' || this.live.get(job.id) !== w) return;
     const out = String(d.result ?? '').trim();
     if (d.is_error || d.subtype !== 'success') return this.finish(job, 'fail', out || 'Claude could not finish this.');
-    if (job.watch && /^\W*NOTHING NEW\b/i.test(out)) { this.finish(job, 'quiet', ''); return this.drop(job.id); }
-    const m = /^\W*(NOT DONE|DONE|QUESTION)\W*(?:\n|$|\s)/i.exec(out), body = (m ? out.slice(m[0].length) : out).trim(), kind = m?.[1].toUpperCase();
+    const nothing = job.watch && /^\W*NOTHING NEW\b/i.test(out);
+    if (nothing && !w.loud) { this.finish(job, 'quiet', ''); return this.drop(job.id); }
+    const m = /^\W*(NOT DONE|DONE|QUESTION)\W*(?:\n|$|\s)/i.exec(out), body = nothing ? CHANGED : (m ? out.slice(m[0].length) : out).trim(), kind = m?.[1].toUpperCase();
     if (kind === 'QUESTION') { Object.assign(job, { state: 'question', result: body }); this.changed(job); return this.emit('question', job); }
     if (kind === 'NOT DONE') return this.finish(job, 'fail', body);
     if (w.touched && this.store.settings.check && w.rounds < ROUNDS) return this.check(job, w, body);
@@ -79,7 +80,8 @@ export class Work extends EventEmitter {
   gate(job, w, id, { tool_name: tool, input }) {
     const mate = this.store.mate(job.mateId) ?? w.mate, r = judge(tool, input, mate, w.home);
     if (r.do === 'no') return w.s.answer(id, { behavior: 'deny', message: r.why });
-    if (r.do === 'go') { w.touched ||= !!r.change; if (r.change && /^(Write|Edit)$/.test(tool)) { const f = real(String(input.file_path)); if (dirname(f) === real(shared())) w.docs.add(basename(f)); } return w.s.answer(id, { behavior: 'allow', updatedInput: input }); }
+    if (r.do === 'go') { w.touched ||= !!r.change; if (r.change && !real(String(input.file_path ?? input.notebook_path ?? '')).startsWith(real(w.home) + sep)) w.loud = true;      // more than a note on its own desk
+      if (r.change && /^(Write|Edit)$/.test(tool)) { const f = real(String(input.file_path)); if (dirname(f) === real(shared())) w.docs.add(basename(f)); } return w.s.answer(id, { behavior: 'allow', updatedInput: input }); }
     const ask = { id: newId(), ...explain(tool, input) };
     w.asks.set(ask.id, { id, input }); job.asks.push(ask); job.state = 'ask'; this.changed(job); this.emit('ask', job, ask);
   }
@@ -88,7 +90,7 @@ export class Work extends EventEmitter {
     const job = this.job(jobId), w = this.live.get(jobId), a = w?.asks.get(askId);
     if (!a) throw new Error('This question is no longer open.');
     w.asks.delete(askId); job.asks = job.asks.filter(x => x.id !== askId);
-    if (yes) { w.touched = true; w.s.answer(a.id, { behavior: 'allow', updatedInput: a.input }); }
+    if (yes) { w.touched = w.loud = true; w.s.answer(a.id, { behavior: 'allow', updatedInput: a.input }); }
     else w.s.answer(a.id, { behavior: 'deny', message: why ? `${person(this.store)} said no: ${why}` : `${person(this.store)} said no. Do not try this another way.` });
     if (!w.asks.size) job.state = 'work';
     this.changed(job);
@@ -122,7 +124,7 @@ export class Work extends EventEmitter {
     const w = this.live.get(job.id); this.live.delete(job.id);
     w?.checker?.close(); w?.s.close();
     Object.assign(job, { state, result, asks: [], step: '', ended: Date.now(), ...(checked ? { checked } : {}), ...(w?.docs.size ? { docs: [...w.docs].slice(0, 10) } : {}) });
-    const r = job.watch && state === 'ok' && this.store.mate(job.mateId)?.routines.find(x => x.id === job.routineId); if (r) { r.last = result.slice(0, 3000); this.store.saveTeam(); }
+    const r = job.watch && state === 'ok' && result !== CHANGED && this.store.mate(job.mateId)?.routines.find(x => x.id === job.routineId); if (r) { r.last = result.slice(0, 3000); this.store.saveTeam(); }
     this.changed(job); if (w?.docs.size) this.emit('docs'); if (state !== 'quiet') this.emit('done', job); this.next();
   }
   stop(id) {

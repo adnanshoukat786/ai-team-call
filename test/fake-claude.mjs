@@ -24,6 +24,7 @@ async function talk(t) {
 }
 async function work(t) {
   if (/send/.test(t)) { const r = await tool('mcp__claude_ai_Gmail__send_message', { to: 'dana@example.com', body: 'Hello Dana, <b>thanks</b>!' }); return done(r.behavior === 'allow' ? 'DONE\nThe mail was sent.' : 'NOT DONE\nYou did not want to send it.'); }
+  if (/watch and write/.test(t)) { const dir = /Shared documents of the team: (.+?)\. Look/.exec(sys)[1]; await tool('Write', { file_path: (/on the desk/.test(t) ? process.cwd() : dir) + '/Seen.md', content: 'x' }); return done('NOTHING NEW'); }
   if (/keep an eye/.test(t)) return done(/Last time you reported/.test(t) ? 'NOTHING NEW' : 'DONE\nDana wrote.');
   if (/price list/.test(t)) { const dir = /Shared documents of the team: (.+?)\. Look/.exec(sys)[1], { writeFileSync } = await import('node:fs'), file_path = dir + '/Price list.md', r = await tool('Write', { file_path, content: '# Prices' }); if (r.behavior === 'allow') writeFileSync(file_path, '# Prices'); return done('DONE\nThe list is ready.'); }
   if (/question/.test(t)) return done('QUESTION\nWhich customer do you mean?');

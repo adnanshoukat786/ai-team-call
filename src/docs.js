@@ -1,7 +1,8 @@
 // The shared documents of the team: normal text files in one folder that everyone can read and add to.
 import { readdirSync, statSync, lstatSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { folder } from './paths.js';
+import { real } from './safety.js';
 
 export const shared = () => folder('shared');
 const TEXT = /\.(md|txt|csv)$/i, MAX = 400_000;
@@ -12,6 +13,11 @@ function file(name) {
   const f = join(shared(), name); let s = null; try { s = lstatSync(f); } catch { /* new */ }
   if (s && !s.isFile()) throw new Error('This document cannot be opened.');
   return { f, s };
+}
+/** True if a reading step looks at the shared documents, however the path is written. Relative paths start at the desk. */
+export function looksAtShared(tool, input = {}, home) {
+  const p = String(input.file_path ?? input.path ?? ''), from = p.startsWith('~') ? p : resolve(home, p), dir = real(shared());
+  return [from, ...(tool === 'Glob' ? [resolve(from, String(input.pattern ?? ''))] : [])].some(x => (real(x) + sep).startsWith(dir + sep));
 }
 export function list() {
   const d = shared();

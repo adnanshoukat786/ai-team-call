@@ -73,6 +73,16 @@ test('keeping an eye on something: silent when there is nothing new', async () =
   await api('routine', { mateId: m.id, id: r().id, now: true }); const j = await until(() => job(/keep an eye/)?.state === 'ok' && job(/keep an eye/)); assert.equal(r().last, 'Dana wrote.');
   await api('routine', { mateId: m.id, id: r().id, now: true }); await until(() => app.store.jobs.filter(x => /keep an eye/.test(x.text)).length === 1 && app.work.live.size === 0); assert.equal(job(/keep an eye/).id, j.id); assert(!('last' in (await api('export', { id: m.id })).routines.at(-1)));
 });
+test('keeping an eye on something: a change is never hidden, a note on the own desk is', async () => {
+  const mia = app.store.team[0]; app.work.add(mia, 'watch and write a document', { watch: true }); const j = await until(() => job(/^watch and write a doc/)?.state === 'ok' && job(/^watch and write a doc/));
+  assert.match(j.result, /A document was changed/); assert.deepEqual(j.docs, ['Seen.md']); await api('docdrop', { name: 'Seen.md' });
+  app.work.add(mia, 'watch and write on the desk', { watch: true }); await until(() => !job(/^watch and write on/));
+});
+test('reading shared documents is noticed, however the path is written', async () => {
+  const { looksAtShared } = await import('../src/docs.js'), home = join(process.env.AI_TEAM_CALL_HOME, 'desk', 'x'), dir = join(process.env.AI_TEAM_CALL_HOME, 'shared');
+  for (const p of [dir, dir + '/a.md', home + '/../../shared/a.md', '../../shared/a.md']) assert(looksAtShared('Read', { file_path: p }, home), p);
+  assert(looksAtShared('Glob', { pattern: '../../shared/*' }, home)); for (const p of [home + '/a.md', 'a.md', dir + '-old/a.md']) assert(!looksAtShared('Read', { file_path: p }, home), p);
+});
 test('shared documents', async () => {
   await api('task', { mateId: app.store.team[0].id, text: 'make a price list' }); const j = await until(() => job(/price list/)?.state === 'ok' && job(/price list/)); assert.deepEqual(j.docs, ['Price list.md']); await until(() => seen.some(m => m.type === 'docs' && m.docs[0]?.name === 'Price list.md'));
   const d = await api('doc', { name: 'Price list.md' }); assert.equal(d.text, '# Prices'); const s = await api('docsave', { name: d.name, text: '# New', at: d.at }); assert.equal(s.code, 200); assert.equal((await api('docsave', { name: d.name, text: 'x', at: d.at + 5 })).code, 400); assert.equal((await api('docsave', { name: d.name, text: 'x' })).code, 400);

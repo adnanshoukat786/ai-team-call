@@ -6,7 +6,7 @@ import { Chunks } from './chunks.js';
 import { route, echo, unecho, noise } from './route.js';
 import { folder } from './paths.js';
 import { person, doing } from './work.js';
-import { shared, list as documents } from './docs.js';
+import { shared, looksAtShared, list as documents } from './docs.js';
 
 const WARM = 4, FILL = ['Hmm, let me think.', 'One moment.', 'Let me see.'], ROUND = ['Okay, give us a second.', 'Sure, we\'re having a look.'], LOOK = ['Let me look.', 'One second, I\'ll check.', 'Let me check that.'];
 const OPEN = /(?:[,:;…-]|\b(?:and|or|but|so|because|the|an?|to|for|with|from|in|on|of|my|your|that|which|if|when|is|are|um|uh))\W*$/i;      // the sentence is not over yet
@@ -175,7 +175,7 @@ live = false; log = []; voices = new Map(); queue = []; playing = false; spoken 
     const mate = this.store.mate(q.mate.id), turn = { id: ++this.n, q, mate, over: false, on: false, i: 0, all: '', at: Date.now(), parts: [], orders: [], looked: false, ready: false, sending: Promise.resolve() }; turn.first = new Promise(ok => { turn.start = () => { turn.ready = true; ok(); }; });
     if (q.fixed) { this.speak(turn, q.fixed); turn.asked = Promise.resolve(''); return turn; }
     const v = turn.voice = this.voice(mate), cut = new Chunks(t => this.speak(turn, t), (k, x) => turn.orders.push([k, x]));
-    const look = (tool, input) => { if (tool === 'ToolSearch') return; if (!/^(Read|Grep|Glob)$/.test(tool) || String(input?.file_path ?? input?.path ?? '').startsWith(shared())) turn.looked = true; if (turn.on) { this.send({ type: 'doing', mate: mate.id, text: doing(tool, input) }); if (!turn.i && !turn.parts.length && this.speech.live && !q.report) this.speak(turn, LOOK[turn.id % LOOK.length], true); } };
+    const look = (tool, input) => { if (tool === 'ToolSearch') return; if (!/^(Read|Grep|Glob)$/.test(tool) || looksAtShared(tool, input, v.home)) turn.looked = true; if (turn.on) { this.send({ type: 'doing', mate: mate.id, text: doing(tool, input) }); if (!turn.i && !turn.parts.length && this.speech.live && !q.report) this.speak(turn, LOOK[turn.id % LOOK.length], true); } };
     const prompt = this.context(v) + (q.report ? q.said : `${person(this.store)} says: ${q.said}${q.rest ?? ''}`); v.seen = Math.max(1, this.log.length);
     turn.asked = v.ask(prompt, turn, t => cut.add(t), look).then(why => { if (!turn.over) cut.end(); turn.start(); return why; });
     return turn;
