@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- A broken web address can no longer stop the app.
+
 ## 1.1
 
 - Shared documents: the whole team reads and writes them, and you can edit them or ask for a change.

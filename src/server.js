@@ -101,7 +101,7 @@ export async function start({ port = 4321 } = {}) {
 
   const server = createServer(async (req, res) => {
     if (!local(req)) return send(res, 403, '{"error":"Only this computer can use this page."}');
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    let path; try { path = decodeURIComponent(new URL('http://x' + req.url).pathname); } catch { return send(res, 400, 'Bad address', 'text/plain'); }
     if (path.startsWith('/api/')) {
       const f = path.slice(5);
       if (req.method !== 'POST' || !own(req) || !/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 403, '{"error":"Not allowed."}');

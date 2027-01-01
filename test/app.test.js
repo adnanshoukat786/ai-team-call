@@ -20,6 +20,8 @@ test('only its own page gets in', async () => {
   const bad = new WebSocket(`ws://${host}/live`, { origin: 'https://evil.example' }); assert(await new Promise(r => { bad.on('error', () => r(true)); bad.on('open', () => r(false)); }));
   assert.equal(await new Promise(r => http.get({ port: app.port, host: '127.0.0.1', headers: { host: 'evil.example' } }, x => r(x.statusCode))), 403);
   for (const p of ['/..%2fpackage.json', '/%2e%2e/src/server.js', '/%00']) assert.notEqual((await fetch(base + p)).status, 200);
+  for (const p of ['//', '/%', '/%E0%A4%A']) assert.notEqual((await fetch(base + p)).status, 200, p); // a broken address must not stop the app
+  assert.equal((await fetch(base + '/')).status, 200);
 });
 test('a call: greeting, an answer, a task with a question on the screen', async () => {
   ws.send('{"type":"join"}'); await until(() => /What do we start with/.test(said()));
