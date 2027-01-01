@@ -136,7 +136,7 @@ It is not tested there yet. If you try it, please tell us in an issue what happe
 | A teammate wants to | What happens |
 | --- | --- |
 | Look something up in a place you allowed | It just does it |
-| Save or change a shared document | It just does it |
+| Save or change a shared document | It does it, or asks first if you prefer |
 | Change a file in a folder you allowed | It does it, or asks first if you prefer |
 | Send, delete, pay, post, or run a command that changes something | **It always asks you first** |
 | Open files with passwords and keys | Never |

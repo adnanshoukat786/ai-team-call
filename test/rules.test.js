@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
-import { judge, explain } from '../src/safety.js'; import { route, echo, noise } from '../src/route.js'; import { Chunks } from '../src/chunks.js'; import { nextRun } from '../src/schedule.js'; import { parseWhen } from '../src/call.js'; import { cleanMate, importMate, exportMate } from '../src/store.js'; import { TEMPLATES } from '../web/templates.js';
+import { judge, explain } from '../src/safety.js'; import { route, echo, noise } from '../src/route.js'; import { Chunks } from '../src/chunks.js'; import { nextRun } from '../src/schedule.js'; import { parseWhen } from '../src/call.js'; import { cleanMate, importMate, exportMate } from '../src/store.js'; import { at } from '../src/paths.js'; import { TEMPLATES } from '../web/templates.js';
 
 const root = mkdtempSync(join(tmpdir(), 'atc-')), home = join(root, 'desk'), work = join(root, 'work'), out = join(root, 'out'); for (const d of [home, work, out, join(work, '.git')]) mkdirSync(d); symlinkSync(out, join(work, 'link')); writeFileSync(join(work, '.env'), 'x');
 const mate = (can = {}, ask = 'normal') => cleanMate({ name: 'Mia', can: { folders: [work], apps: ['claude.ai Gmail'], ...can }, ask });
@@ -12,6 +12,10 @@ test('files: free only inside the allowed folders', () => {
   is('ask', 'Write', { file_path: join(work, 'link/a.md') }); is('ask', 'Edit', { file_path: join(work, '.git/hooks/x') }); is('no', 'Read', { file_path: join(work, '.env') }); is('no', 'Read', { file_path: '~/.ssh/id_rsa' });
   is('no', 'Write', { file_path: join(work, 'a.md') }, mate()); is('ask', 'Write', { file_path: join(work, 'a.md') }, mate({ files: true }, 'careful'));
   is('ask', 'Grep', { pattern: 'x', path: root }); is('ask', 'Write', { file_path: work + '-other/a' });
+});
+test('shared documents: careful teammates ask before a change, the own desk stays free', () => {
+  for (const tool of ['Write', 'Edit']) { const doc = { file_path: at('shared', 'Prices.md') }, note = { file_path: join(home, 'note.md') }; is('go', tool, doc, mate()); is('ask', tool, doc, mate({}, 'careful')); is('go', tool, note, mate({}, 'careful')); }
+  is('go', 'Read', { file_path: at('shared', 'Prices.md') }, mate({}, 'careful'));
 });
 test('commands, web and browser', () => {
   is('go', 'Bash', { command: 'ls -la src' }); for (const c of ['rm -rf x', 'ls; rm x', 'ls $(rm x)', 'ls > a', 'git push', 'cat a', 'ls\nrm x', 'find . -delete']) is('ask', 'Bash', { command: c }); is('no', 'Bash', { command: 'ls' }, mate());

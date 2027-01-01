@@ -43,7 +43,7 @@ export function judge(tool, input = {}, mate, home) {
   if (['Write', 'Edit', 'NotebookEdit'].includes(tool)) {
     const p = String(input.file_path ?? input.notebook_path ?? '');
     if (!p || SECRET.test(p) || SECRET.test(real(p))) return no('Files with passwords and keys stay closed.');
-    const desk = desks.find(d => inside(p, [d])); if (desk && !GUARDED.test(real(p).slice(real(desk).length))) return { do: 'go', change: true };
+    const desk = desks.find(d => inside(p, [d])); if (desk && !GUARDED.test(real(p).slice(real(desk).length))) return mate.ask === 'careful' && desk !== home ? ask : { do: 'go', change: true };      // careful ones ask before they change a shared document
     if (!can.files) return no(`${mate.name} may not change files. You can allow it in the team settings.`);
     if (!inside(p, can.folders) || mate.ask === 'careful' || GUARDED.test(real(p))) return ask;
     return { do: 'go', change: true };
